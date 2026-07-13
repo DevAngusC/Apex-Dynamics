@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apex Dynamics - 遙測</title>
+    <link rel="stylesheet" href="../shared/tokens.css" />
+    <link rel="stylesheet" href="renderer.css" />
+  </head>
+  <body class="embedded-telemetry" data-app-view="telemetry" data-theme="dark">
+    <main class="shell">
+      <div class="app-alert is-hidden" id="appAlert" role="alert">
+        <span id="appAlertMessage"></span>
+        <button id="dismissAlertButton" type="button" aria-label="關閉通知">×</button>
+      </div>
+      <header class="topbar">
+        <section class="toolbar primary-toolbar" aria-label="遙測控制">
+          <label class="field">
+            <span>UDP 連接埠</span>
+            <input id="portInput" type="number" min="1" max="65535" value="5300" />
+          </label>
+          <button class="primary" id="startListenerButton" type="button">開始接收</button>
+          <button id="stopListenerButton" type="button">停止接收</button>
+          <label class="toggle-field">
+            <input id="autoRecordToggle" type="checkbox" checked />
+            <span>自動錄製</span>
+          </label>
+          <div class="toolbar-fill" aria-hidden="true"></div>
+        </section>
+      </header>
+
+      <section class="telemetry-link-bar" aria-label="遙測車輛配置掛鉤">
+        <label class="field telemetry-link-field" for="telemetryProfileSelect">
+          <span>遙測車輛依據</span>
+          <select id="telemetryProfileSelect" disabled>
+            <option value="">尚無可用配置</option>
+          </select>
+        </label>
+        <div class="telemetry-link-actions">
+          <button class="primary" id="attachTelemetryProfileButton" type="button" disabled>掛鉤</button>
+          <button id="detachTelemetryProfileButton" type="button" disabled>脫鉤</button>
+        </div>
+        <p class="telemetry-link-status" id="telemetryLinkStatus">未掛鉤；車輛辨識只作提示。</p>
+      </section>
+
+      <section class="mode-view is-active" id="liveMode" aria-label="即時車輛監控">
+        <section class="status-strip" aria-label="接收與賽事狀態">
+          <div class="status-chip">
+            <span>封包</span>
+            <strong id="packetsValue">0</strong>
+          </div>
+          <div class="status-chip">
+            <span>解碼</span>
+            <strong id="decodedValue">0</strong>
+          </div>
+          <div class="status-chip">
+            <span>錯誤</span>
+            <strong id="errorsValue">0</strong>
+          </div>
+          <div class="status-chip is-wide">
+            <span>最後封包</span>
+            <strong id="lastPacketValue">-</strong>
+          </div>
+          <div class="status-chip">
+            <span>樣本</span>
+            <strong id="sampleCountValue">0</strong>
+          </div>
+        </section>
+      </section>
+
+      <section class="mode-view" id="reviewMode" aria-label="賽事紀錄回放">
+        <section class="history-grid">
+          <article class="panel session-browser">
+            <div class="panel-header compact">
+              <div>
+                <h2>賽事紀錄</h2>
+                <p id="historyMeta">載入已錄製賽事來檢視單圈與路線。</p>
+              </div>
+              <button id="refreshSessionsButton" type="button">重新整理</button>
+            </div>
+            <div class="session-tools">
+              <label class="field grow">
+                <span>搜尋紀錄</span>
+                <input id="sessionSearchInput" type="search" placeholder="車名、賽道、目的或名稱" />
+              </label>
+              <label class="field">
+                <span>顯示</span>
+                <select id="sessionVisibilityFilter">
+                  <option value="active">使用中</option>
+                  <option value="archived">已封存</option>
+                  <option value="all">全部</option>
+                </select>
+              </label>
+            </div>
+            <p class="storage-summary" id="storageSummary">正在計算紀錄容量。</p>
+            <div class="session-list" id="sessionList"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header compact">
+              <div>
+                <h2>已載入賽事</h2>
+                <p id="loadedSessionMeta">尚未載入賽事。</p>
+              </div>
+              <div class="session-actions">
+                <button id="archiveSessionButton" type="button" disabled>封存</button>
+                <button id="optimizeSessionButton" type="button" disabled>壓縮舊紀錄</button>
+                <button id="openFolderButton" type="button" disabled>開啟資料夾</button>
+                <button class="danger-button" id="deleteSessionButton" type="button" disabled>移到回收筒</button>
+              </div>
+            </div>
+            <div class="rename-row">
+              <label class="field grow">
+                <span>紀錄名稱</span>
+                <input id="reviewNameInput" type="text" maxlength="80" placeholder="試跑後可加入名稱" disabled />
+              </label>
+              <button id="saveSessionNameButton" type="button" disabled>儲存名稱</button>
+            </div>
+            <dl class="file-list">
+              <div>
+                <dt>資料夾</dt>
+                <dd id="folderValue">-</dd>
+              </div>
+            </dl>
+            <div class="session-context-grid">
+              <div><span>配置車輛</span><strong id="contextVehicleValue">-</strong></div>
+              <div><span>遊戲偵測車輛</span><strong id="contextObservedVehicleValue">-</strong></div>
+              <div><span>車輛綁定</span><strong id="contextVehicleMatchValue">未連結</strong></div>
+              <div><span>調校版本</span><strong id="contextTuneRevisionValue">未連結</strong></div>
+              <div><span>資料品質</span><strong id="contextQualityValue">-</strong></div>
+              <div><span>紀錄大小</span><strong id="contextSizeValue">-</strong></div>
+            </div>
+            <section class="tuning-context" aria-label="錄製時調校快照">
+              <div class="section-heading-row">
+                <h3>錄製時調校</h3>
+                <span id="tuningContextStatus">無調校快照</span>
+              </div>
+              <div class="session-profile-link">
+                <label class="field" for="sessionProfileSelect">
+                  <span>賽後連結車輛配置</span>
+                  <select id="sessionProfileSelect" disabled>
+                    <option value="">尚無可用配置</option>
+                  </select>
+                </label>
+                <button id="linkSessionProfileButton" type="button" disabled>連結此賽事</button>
+              </div>
+              <div class="tuning-values" id="tuningContextValues"></div>
+            </section>
+            <section class="session-review-editor" aria-label="測試資訊與後續修改">
+              <div class="review-field-grid">
+                <label class="field">
+                  <span>賽道 / 路線</span>
+                  <input id="trackNameInput" type="text" maxlength="80" placeholder="例如：公路環道測試" disabled />
+                </label>
+                <label class="field">
+                  <span>測試目的</span>
+                  <input id="testPurposeInput" type="text" maxlength="120" placeholder="例如：確認出彎轉向不足" disabled />
+                </label>
+              </div>
+              <label class="field">
+                <span>測試備註</span>
+                <textarea id="sessionNotesInput" maxlength="1200" rows="2" placeholder="天候、輪胎、駕駛狀況或需要排除的干擾" disabled></textarea>
+              </label>
+              <label class="field">
+                <span>後續修改方向</span>
+                <textarea id="modificationDirectionInput" maxlength="1200" rows="3" placeholder="先記錄增加、減少或優先檢查的項目；不會自動覆寫調校數值" disabled></textarea>
+              </label>
+              <button id="saveSessionReviewButton" type="button" disabled>儲存測試資訊</button>
+            </section>
+          </article>
+        </section>
+
+        <section class="replay-panel" aria-label="單圈回放">
+          <div class="panel-header">
+            <div>
+              <h2>單圈回放</h2>
+              <p id="replayMeta">等待已錄製的 FH6 遙測資料。</p>
+            </div>
+            <div class="replay-controls">
+              <button id="previousEventButton" type="button" title="上一個判讀事件" disabled>上一事件</button>
+              <button id="playReplayButton" type="button" disabled>播放</button>
+              <button id="nextEventButton" type="button" title="下一個判讀事件" disabled>下一事件</button>
+              <label class="field speed-field">
+                <span>速度</span>
+                <select id="playbackSpeedSelect">
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                </select>
+              </label>
+              <label class="field lap-field">
+                <span>圈數</span>
+                <select id="lapSelect" disabled>
+                  <option value="all">全場</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <section class="track-analysis" id="trackAnalysis" aria-label="賽道分析">
+            <div class="track-analysis-heading">
+              <span>賽道分析</span>
+              <small id="trackAnalysisScope">等待完整賽道路徑</small>
+            </div>
+            <div class="track-analysis-item">
+              <span>直線／彎道</span>
+              <strong id="trackBalanceValue">-</strong>
+            </div>
+            <div class="track-analysis-item">
+              <span>主要彎型</span>
+              <strong id="dominantCornerValue">-</strong>
+            </div>
+            <div class="track-analysis-item track-analysis-corner-counts">
+              <span>彎道分布</span>
+              <strong id="cornerCountsValue">大 0 · 中 0 · 小 0</strong>
+            </div>
+            <div class="track-analysis-item">
+              <span>分析可信度</span>
+              <strong id="trackConfidenceValue">-</strong>
+            </div>
+          </section>
+
+          <div class="elevation-strip" aria-label="高度剖面">
+            <div class="elevation-meta">
+              <span>高度</span>
+              <strong id="elevationValue">-</strong>
+              <span id="slopeValue">沒有高度資料</span>
+            </div>
+            <div class="elevation-wrap">
+              <canvas id="elevationCanvas" width="1200" height="180"></canvas>
+              <p id="elevationEmptyState">解碼到 FH6 位置高度資料後，這裡會顯示高度剖面。</p>
+            </div>
+          </div>
+
+          <div class="timeline">
+            <span id="replayStartLabel">0:00.000</span>
+            <input id="replaySlider" type="range" min="0" max="0" value="0" disabled />
+            <span id="replayEndLabel">0:00.000</span>
+          </div>
+          <div class="event-rail" aria-label="判讀事件時間軸">
+            <div class="event-rail-header">
+              <strong>判讀事件</strong>
+              <div class="event-legend" aria-label="事件嚴重度圖例">
+                <span><i class="event-legend-dot is-warning"></i>注意</span>
+                <span><i class="event-legend-dot is-danger"></i>優先檢查</span>
+              </div>
+            </div>
+            <div class="event-markers" id="eventMarkers" aria-label="目前回放範圍的判讀事件位置">
+              <span class="event-marker-empty" id="eventMarkerEmpty">目前範圍沒有判讀事件</span>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="quick-stats" aria-label="核心即時數值">
+        <div><span>速度</span><strong><span id="quickSpeedValue">-</span> km/h</strong></div>
+        <div><span>檔位</span><strong id="quickGearValue">-</strong></div>
+        <div><span>引擎轉速</span><strong><span id="quickRpmValue">-</span> RPM</strong></div>
+        <div><span>油門</span><strong><span id="quickThrottleValue">-</span>%</strong></div>
+        <div><span>煞車</span><strong><span id="quickBrakeValue">-</span>%</strong></div>
+        <div><span>側向 G</span><strong id="quickLatGValue">-</strong></div>
+        <div><span>四輪狀態</span><strong id="quickWheelValue">等待資料</strong></div>
+      </section>
+
+      <section class="dashboard-grid" aria-label="遙測儀表板">
+        <section class="data-panel" aria-label="車輛遙測資料">
+          <div class="panel-header">
+            <div>
+              <h2 id="dataPanelTitle">即時車輛監控</h2>
+              <p id="channelAvailability">解碼遙測後會顯示目前 FH6 Data Out 可用資料。</p>
+            </div>
+            <span class="source-pill" id="sourceModeLabel">即時</span>
+          </div>
+          <div class="detail-tabs" role="tablist" aria-label="車輛詳細資料">
+            <button class="detail-tab is-active" data-detail-tab="vehicle" type="button" role="tab">車況</button>
+            <button class="detail-tab" data-detail-tab="input" type="button" role="tab">操控</button>
+            <button class="detail-tab" data-detail-tab="race" type="button" role="tab">賽事</button>
+            <button class="detail-tab" data-detail-tab="motion" type="button" role="tab">動態</button>
+          </div>
+
+          <div class="workbench-grid">
+            <article class="map-panel">
+              <div class="map-header">
+                <div class="map-heading">
+                  <h3 id="mapTitle">即時路線</h3>
+                  <p id="mapFocusStatus">顯示完整賽道路線</p>
+                </div>
+                <div class="map-actions">
+                  <label class="map-focus-field" for="mapFocusSelect">
+                    <span>地圖焦點</span>
+                    <select id="mapFocusSelect" disabled>
+                      <option value="full">全賽道</option>
+                    </select>
+                  </label>
+                  <button id="resetMapViewButton" class="map-reset-button" type="button" title="回復完整賽道路線" hidden>回復全賽道</button>
+                  <div class="metric-switch" role="group" aria-label="路線顏色通道">
+                    <button class="metric-button is-active" data-map-metric="speed" type="button">速度</button>
+                    <button class="metric-button" data-map-metric="throttle" type="button">油門</button>
+                    <button class="metric-button" data-map-metric="brake" type="button">煞車</button>
+                    <button class="metric-button" data-map-metric="line" type="button">路線</button>
+                  </div>
+                  <span id="currentFrameLabel">影格 0</span>
+                </div>
+              </div>
+              <div class="track-wrap">
+                <canvas id="trackCanvas" width="960" height="620"></canvas>
+                <p id="routeEmptyState">解碼到 FH6 位置資料後會顯示路線。</p>
+              </div>
+            </article>
+
+            <article class="snapshot-panel vehicle-panel is-compact-active" data-detail-panel="vehicle">
+              <h3>車輛狀態</h3>
+              <dl class="snapshot-grid">
+                <div>
+                  <dt>速度</dt>
+                  <dd><span id="speedValue">-</span> km/h</dd>
+                </div>
+                <div>
+                  <dt>檔位</dt>
+                  <dd id="gearValue">-</dd>
+                </div>
+                <div>
+                  <dt>RPM</dt>
+                  <dd id="rpmValue">-</dd>
+                </div>
+                <div>
+                  <dt>轉速負載</dt>
+                  <dd><span id="rpmPctValue">-</span>%</dd>
+                </div>
+                <div>
+                  <dt>馬力</dt>
+                  <dd><span id="powerValue">-</span> hp</dd>
+                </div>
+                <div>
+                  <dt>扭力</dt>
+                  <dd><span id="torqueValue">-</span> Nm</dd>
+                </div>
+                <div>
+                  <dt>增壓</dt>
+                  <dd id="boostValue">-</dd>
+                </div>
+                <div>
+                  <dt>燃油</dt>
+                  <dd id="fuelValue">-</dd>
+                </div>
+              </dl>
+            </article>
+
+            <article class="snapshot-panel input-panel" data-detail-panel="input">
+              <h3>操作輸入</h3>
+              <dl class="snapshot-grid">
+                <div>
+                  <dt>油門</dt>
+                  <dd><span id="throttleValue">-</span>%</dd>
+                </div>
+                <div>
+                  <dt>煞車</dt>
+                  <dd><span id="brakeValue">-</span>%</dd>
+                </div>
+                <div>
+                  <dt>離合器</dt>
+                  <dd><span id="clutchValue">-</span>%</dd>
+                </div>
+                <div>
+                  <dt>手煞車</dt>
+                  <dd><span id="handbrakeValue">-</span>%</dd>
+                </div>
+                <div>
+                  <dt>轉向</dt>
+                  <dd><span id="steerValue">-</span>%</dd>
+                </div>
+                <div>
+                  <dt>駕駛線</dt>
+                  <dd id="drivingLineValue">-</dd>
+                </div>
+                <div>
+                  <dt>AI 煞車差</dt>
+                  <dd id="aiBrakeValue">-</dd>
+                </div>
+              </dl>
+            </article>
+
+            <article class="snapshot-panel race-panel" data-detail-panel="race">
+              <h3>賽事與車輛資料</h3>
+              <dl class="snapshot-grid compact-grid">
+                <div>
+                  <dt>圈數 / 名次</dt>
+                  <dd id="lapRaceValue">-</dd>
+                </div>
+                <div>
+                  <dt>目前單圈</dt>
+                  <dd id="currentLapValue">-</dd>
+                </div>
+                <div>
+                  <dt>最佳 / 上一圈</dt>
+                  <dd id="bestLastLapValue">-</dd>
+                </div>
+                <div>
+                  <dt>賽事時間</dt>
+                  <dd id="raceTimeValue">-</dd>
+                </div>
+                <div>
+                  <dt>行駛距離</dt>
+                  <dd id="distanceValue">-</dd>
+                </div>
+                <div>
+                  <dt>等級 / PI</dt>
+                  <dd id="carClassValue">-</dd>
+                </div>
+                <div>
+                  <dt>傳動 / 汽缸</dt>
+                  <dd id="drivetrainValue">-</dd>
+                </div>
+              </dl>
+            </article>
+
+            <article class="snapshot-panel motion-panel" data-detail-panel="motion">
+              <h3>動態與姿態</h3>
+              <dl class="snapshot-grid compact-grid">
+                <div>
+                  <dt>橫向 / 縱向 G</dt>
+                  <dd id="latLongGValue">-</dd>
+                </div>
+                <div>
+                  <dt>垂直 G</dt>
+                  <dd id="verticalGValue">-</dd>
+                </div>
+                <div>
+                  <dt>速度向量</dt>
+                  <dd id="velocityValue">-</dd>
+                </div>
+                <div>
+                  <dt>角速度</dt>
+                  <dd id="angularVelocityValue">-</dd>
+                </div>
+                <div>
+                  <dt>偏航</dt>
+                  <dd id="yawValue">-</dd>
+                </div>
+                <div>
+                  <dt>俯仰 / 側傾</dt>
+                  <dd id="pitchRollValue">-</dd>
+                </div>
+              </dl>
+            </article>
+          </div>
+        </section>
+
+        <section class="wheel-section" aria-label="輪胎與懸吊遙測">
+          <div class="panel-header">
+            <div>
+              <h2>輪胎、抓地與懸吊</h2>
+              <p>顯示 FH6 Data Out 會提供的胎面溫度、輪速、滑移、路肩、積水、路面震動與懸吊行程。</p>
+            </div>
+          </div>
+          <div class="wheel-grid" id="wheelGrid">
+            <article class="wheel-card" data-wheel="frontLeft">
+              <h3>左前</h3>
+              <dl></dl>
+            </article>
+            <article class="wheel-card" data-wheel="frontRight">
+              <h3>右前</h3>
+              <dl></dl>
+            </article>
+            <article class="wheel-card" data-wheel="rearLeft">
+              <h3>左後</h3>
+              <dl></dl>
+            </article>
+            <article class="wheel-card" data-wheel="rearRight">
+              <h3>右後</h3>
+              <dl></dl>
+            </article>
+          </div>
+        </section>
+
+        <section class="panel findings" aria-label="規則判讀摘要">
+          <h2>判讀摘要</h2>
+          <div class="quality-summary" id="qualitySummary">
+            <div><span>資料品質</span><strong id="qualityConfidenceValue">等待賽事</strong></div>
+            <div><span>有效行駛</span><strong id="qualityMovingValue">-</strong></div>
+            <div><span>取樣率</span><strong id="qualityRateValue">-</strong></div>
+            <div><span>有效事件</span><strong id="qualityEventsValue">-</strong></div>
+          </div>
+          <ul id="findingsList"></ul>
+        </section>
+      </section>
+
+      <footer class="log" id="messageLog" aria-live="polite"></footer>
+    </main>
+    <script src="../shared/view-runtime.js"></script>
+    <script src="renderer.js"></script>
+  </body>
+</html>

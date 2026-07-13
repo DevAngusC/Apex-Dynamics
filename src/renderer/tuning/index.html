@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apex Dynamics - 基礎調校</title>
+    <link rel="stylesheet" href="../shared/tokens.css" />
+    <link rel="stylesheet" href="styles.css?v=20260711c" />
+  </head>
+  <body class="embedded-desktop" data-app-view="tuning" data-theme="dark">
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">TUNING WORKSPACE</p>
+          <h1>基礎調校工作區</h1>
+        </div>
+        <div class="topbar-controls">
+          <button class="utility-button ghost topbar-solution-button" id="solutionButton" type="button" data-i18n="buttonTuneSolutions">調校應對方案</button>
+          <button class="utility-button ghost topbar-solution-button" id="encyclopediaButton" type="button" data-i18n="buttonTuneEncyclopedia">調校百科</button>
+        </div>
+      </header>
+
+      <section class="vehicle-profile-bar" aria-label="車輛配置管理">
+        <label class="vehicle-profile-field" for="vehicleProfileSelect">
+          <span>車輛配置</span>
+          <select id="vehicleProfileSelect" disabled>
+            <option value="">正在載入配置</option>
+          </select>
+        </label>
+        <span class="vehicle-profile-status" id="vehicleProfileStatus">尚未收到遊戲車輛資料</span>
+        <div class="vehicle-profile-actions">
+          <button class="utility-button ghost" id="newVehicleProfileButton" type="button">新增配置</button>
+          <button class="utility-button ghost" id="openVehicleProfileFolderButton" type="button" disabled>開啟資料夾</button>
+          <button class="utility-button" id="bindVehicleProfileButton" type="button" disabled>記錄辨識特徵</button>
+        </div>
+      </section>
+
+      <section class="config-page is-hidden" id="configPage" aria-label="調校配置">
+        <div class="config-intro">
+          <div>
+            <p class="eyebrow">步驟 1</p>
+            <h2 data-i18n="configIntroTitle">先選你的車輛配置</h2>
+          </div>
+          <p>
+            <span data-i18n="configIntroCopy">選好目標比賽、引擎曲線和驅動類型後，按下確認才會產生完整的基礎改車數值。</span>
+          </p>
+        </div>
+
+        <div class="config-layout">
+          <section class="choice-panel" aria-label="比賽類型">
+            <div class="panel-heading">
+              <span class="step-badge">01</span>
+              <h3 data-i18n="labelRace">目標比賽</h3>
+            </div>
+            <div class="option-grid" id="raceOptions"></div>
+          </section>
+
+          <section class="choice-panel" aria-label="引擎曲線">
+            <div class="panel-heading">
+              <span class="step-badge">02</span>
+              <h3 data-i18n="labelEngine">引擎曲線</h3>
+            </div>
+            <div class="option-grid compact" id="engineOptions"></div>
+          </section>
+
+          <section class="choice-panel" aria-label="驅動類型">
+            <div class="panel-heading">
+              <span class="step-badge">03</span>
+              <h3 data-i18n="labelDrive">驅動類型</h3>
+            </div>
+            <div class="option-grid drive-grid" id="driveOptions"></div>
+          </section>
+
+          <section class="choice-panel vehicle-panel" aria-label="車重與重心">
+            <div class="panel-heading">
+              <span class="step-badge">04</span>
+              <h3 data-i18n="labelWeightBalance">車重與重心</h3>
+            </div>
+            <div class="vehicle-input-grid">
+              <label class="spec-field" for="carWeightInput">
+                <span class="spec-label" data-i18n="labelWeight">車重</span>
+                <span class="spec-control">
+                  <input id="carWeightInput" type="text" min="600" max="3000" step="10" value="1500" inputmode="numeric" pattern="[0-9]*" />
+                  <span class="spec-unit">kg</span>
+                </span>
+              </label>
+              <label class="spec-field" for="frontWeightInput">
+                <span class="spec-label" data-i18n="labelFrontBalance">重心 / 前配重</span>
+                <span class="spec-control">
+                  <input id="frontWeightInput" type="number" min="35" max="65" step="1" value="52" inputmode="numeric" />
+                  <span class="spec-unit">%</span>
+                </span>
+              </label>
+              <label class="spec-field" for="frontTireSizeInput">
+                <span class="spec-label" data-i18n="labelFrontTireSize">前胎規格</span>
+                <span class="spec-control">
+                  <input id="frontTireSizeInput" type="text" value="245/35R19" placeholder="265/35R19" autocomplete="off" />
+                </span>
+              </label>
+              <label class="spec-field" for="rearTireSizeInput">
+                <span class="spec-label" data-i18n="labelRearTireSize">後胎規格</span>
+                <span class="spec-control">
+                  <input id="rearTireSizeInput" type="text" value="265/35R19" placeholder="265/35R19" autocomplete="off" />
+                </span>
+              </label>
+            </div>
+            <p class="spec-note" data-i18n="configSpecNote">以車頭承重比例輸入，例如 52 代表前 52% / 後 48%。胎規格請輸入 Forza 顯示格式，例如 265/35R19。</p>
+          </section>
+        </div>
+
+        <div class="config-footer">
+          <div class="selection-preview" id="selectionPreview"></div>
+          <button class="primary-button" id="confirmButton" type="button" data-i18n="buttonGenerate">產生基礎數值</button>
+        </div>
+      </section>
+
+      <section class="result-page" id="resultPage" aria-label="建議調校">
+        <div class="result-toolbar">
+          <button class="utility-button ghost is-hidden" id="backButton" type="button" data-i18n="buttonBackConfig">返回配置</button>
+          <div class="toolbar-secondary">
+            <label class="vehicle-name-field" for="vehicleNameInput">
+              <span class="sr-only" data-i18n="labelVehicleName">車輛名稱</span>
+              <input id="vehicleNameInput" type="text" autocomplete="off" maxlength="80" data-i18n-placeholder="placeholderVehicleName" placeholder="輸入車輛名稱" />
+            </label>
+          </div>
+          <div class="toolbar-actions">
+            <button class="primary-button" id="startTestButton" type="button" data-i18n="buttonStartTest">車況調校</button>
+            <button class="utility-button" id="gearButton" type="button" data-i18n="buttonGearCalculator">齒比計算器</button>
+            <button class="utility-button" id="copyButton" type="button" data-i18n="buttonCopy">複製數值</button>
+            <button class="utility-button" id="markAppliedTuneButton" type="button">標記為已套用</button>
+            <span class="applied-tune-status" id="appliedTuneStatus">尚未確認實際套用值</span>
+            <button class="utility-button ghost" id="saveJsonButton" type="button" data-i18n="buttonSaveJson">儲存設定</button>
+            <button class="utility-button ghost" id="loadJsonButton" type="button" data-i18n="buttonLoadJson">載入設定</button>
+            <input class="sr-only" id="loadJsonInput" type="file" accept="application/json,.json" aria-hidden="true" tabindex="-1" />
+            <button class="utility-button ghost" id="resetButton" type="button" data-i18n="buttonReset">重置</button>
+          </div>
+        </div>
+
+        <section class="inline-config" aria-label="即時調校配置">
+          <div class="selected-tags" id="liveConfigTags"></div>
+
+          <div class="tune-config-grid">
+            <label class="config-control" for="raceSelect">
+              <span class="spec-label" data-i18n="labelRace">目標比賽</span>
+              <select id="raceSelect"></select>
+            </label>
+            <label class="config-control track-type-control" id="trackTypeField" for="trackTypeSlider">
+              <span class="spec-label" data-i18n="labelTrackType">賽道型態</span>
+              <span class="range-control">
+                <span class="range-edge-label" data-i18n="trackTypeStraight">直線多</span>
+                <input id="trackTypeSlider" type="range" min="0" max="100" step="5" value="55" />
+                <span class="range-edge-label" data-i18n="trackTypeCorner">彎道多</span>
+                <output id="trackTypeOutput" for="trackTypeSlider">55%</output>
+              </span>
+            </label>
+            <label class="config-control" for="cornerProfileSelect">
+              <span class="spec-label" data-i18n="labelCornerProfile">彎型分布</span>
+              <select id="cornerProfileSelect"></select>
+            </label>
+            <label class="config-control" for="tuneFocusSelect">
+              <span class="spec-label" data-i18n="labelTuneFocus">調校取向</span>
+              <select id="tuneFocusSelect"></select>
+            </label>
+            <label class="config-control" for="engineSelect">
+              <span class="spec-label" data-i18n="labelEngine">引擎曲線</span>
+              <select id="engineSelect"></select>
+              <span class="recommendation-hint" id="engineRecommendation"></span>
+            </label>
+            <label class="config-control" for="driveSelect">
+              <span class="spec-label" data-i18n="labelDrive">驅動類型</span>
+              <select id="driveSelect"></select>
+              <span class="recommendation-hint" id="driveRecommendation"></span>
+            </label>
+            <label class="config-control" for="inlineCarWeightInput">
+              <span class="spec-label" data-i18n="labelWeight">車重</span>
+              <span class="spec-control">
+                <input id="inlineCarWeightInput" type="text" min="600" max="3000" step="10" value="1500" inputmode="numeric" pattern="[0-9]*" />
+                <span class="spec-unit">kg</span>
+              </span>
+            </label>
+            <label class="config-control" for="powerKwInput">
+              <span class="spec-label" data-i18n="labelPower">馬力</span>
+              <span class="spec-control">
+                <input id="powerKwInput" type="text" min="50" max="1500" step="10" value="400" inputmode="numeric" pattern="[0-9]*" />
+                <span class="spec-unit">kW</span>
+              </span>
+            </label>
+            <label class="config-control" for="torqueNmInput">
+              <span class="spec-label" data-i18n="labelTorque">扭力</span>
+              <span class="spec-control">
+                <input id="torqueNmInput" type="text" min="100" max="2500" step="10" value="650" inputmode="numeric" pattern="[0-9]*" />
+                <span class="spec-unit">N.m</span>
+              </span>
+            </label>
+            <label class="config-control balance-control" for="frontWeightSlider">
+              <span class="spec-label" data-i18n="labelFrontBalance">重心 / 前配重</span>
+              <span class="range-control">
+                <input id="frontWeightSlider" type="range" min="35" max="65" step="1" value="52" />
+                <output id="frontWeightOutput" for="frontWeightSlider">52%</output>
+              </span>
+              <span class="spec-note compact" id="rearWeightOutput">後配重 48%</span>
+            </label>
+            <label class="config-control" for="inlineFrontTireSizeInput">
+              <span class="spec-label" data-i18n="labelFrontTireSize">前胎規格</span>
+              <span class="spec-control">
+                <input id="inlineFrontTireSizeInput" type="text" value="245/35R19" placeholder="265/35R19" autocomplete="off" />
+              </span>
+            </label>
+            <label class="config-control" for="inlineRearTireSizeInput">
+              <span class="spec-label" data-i18n="labelRearTireSize">後胎規格</span>
+              <span class="spec-control">
+                <input id="inlineRearTireSizeInput" type="text" value="265/35R19" placeholder="265/35R19" autocomplete="off" />
+              </span>
+            </label>
+          </div>
+
+          <div class="availability-panel" aria-label="可調校部件">
+            <div class="availability-heading">
+              <div>
+                <h3 data-i18n="availabilityTitle">可調項目</h3>
+                <p data-i18n="availabilityHint">關閉遊戲中無法調整的項目，工具會改用其他可調項目做保守補償。</p>
+              </div>
+              <button class="utility-button ghost compact-button" id="resetAvailabilityButton" type="button" data-i18n="buttonResetAvailability">全部可調</button>
+            </div>
+            <div class="availability-grid" id="availabilityGrid"></div>
+          </div>
+        </section>
+
+        <section class="tune-stage" aria-label="建議調校數值">
+          <div class="stage-header stage-tags-only">
+            <div class="selected-tags" id="resultTags"></div>
+          </div>
+
+          <div class="visual-band">
+            <div class="meter-grid" id="meterGrid"></div>
+          </div>
+
+          <div class="adjustment-range-panel" aria-label="調校可調範圍">
+            <div class="adjustment-range-heading">
+              <div>
+                <p class="eyebrow">範圍</p>
+                <h3 data-i18n="rangeTitle">彈簧 / 空力範圍</h3>
+              </div>
+              <button class="utility-button ghost compact-button" id="resetAdjustmentRangesButton" type="button" data-i18n="buttonResetRange">重設範圍</button>
+            </div>
+            <div class="adjustment-range-grid" id="adjustmentRangeGrid"></div>
+          </div>
+
+          <div class="setup-grid" id="setupGrid"></div>
+        </section>
+      </section>
+
+      <section class="gear-page is-hidden" id="gearPage" aria-label="齒比計算器">
+        <div class="result-toolbar">
+          <button class="utility-button ghost" id="backFromGearButton" type="button" data-i18n="buttonBackBase">返回基礎數值</button>
+          <div class="selected-tags" id="gearTags"></div>
+        </div>
+
+        <section class="gear-stage" aria-label="建議齒比">
+          <div class="gear-calculator-layout">
+            <div class="gear-input-panel">
+              <label class="gear-field" for="gearCountInput">
+                <span class="spec-label" data-i18n="labelGearCount">總共有幾個檔位</span>
+                <input id="gearCountInput" type="text" inputmode="numeric" pattern="[0-9]*" value="6" />
+              </label>
+              <label class="gear-field" for="gearRedlineRpmInput">
+                <span class="spec-label" data-i18n="labelRedlineRpm">紅線 RPM</span>
+                <span class="spec-control">
+                  <input id="gearRedlineRpmInput" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="例如 7000" data-i18n-placeholder="placeholderExample7000" />
+                  <span class="spec-unit">RPM</span>
+                </span>
+              </label>
+              <label class="gear-field" for="gearPeakHpRpmInput">
+                <span class="spec-label" data-i18n="labelPeakHpRpm">最高馬力 RPM</span>
+                <span class="spec-control">
+                  <input id="gearPeakHpRpmInput" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="例如 6500" data-i18n-placeholder="placeholderExample6500" />
+                  <span class="spec-unit">RPM</span>
+                </span>
+                <span class="spec-note compact" data-i18n="gearRpmNote">紅線決定各檔最大拉轉速度，最高馬力 RPM 用來校準升檔後落點與延伸餘裕。</span>
+              </label>
+              <label class="gear-field" for="gearTopSpeedInput">
+                <span class="spec-label" data-i18n="labelTopSpeed">目標終端速度</span>
+                <span class="spec-control">
+                  <input id="gearTopSpeedInput" type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" placeholder="例如 312" data-i18n-placeholder="placeholderExample312" />
+                  <span class="spec-unit">km/h</span>
+                </span>
+                <span class="spec-note compact" data-i18n="gearTopSpeedNote">輸入你希望最高檔支援的目標速度，再用下方模式決定要貼近紅線或保留動力帶餘裕。</span>
+              </label>
+              <label class="gear-field" for="gearSpacingModeSelect">
+                <span class="spec-label" data-i18n="labelGearSpacingMode">齒比分布方式</span>
+                <select id="gearSpacingModeSelect">
+                  <option value="traction" data-i18n="gearSpacingTraction">抓地優先</option>
+                  <option value="balanced" data-i18n="gearSpacingBalanced" selected>回速銜接</option>
+                  <option value="recovery" data-i18n="gearSpacingRecovery">快速回速</option>
+                  <option value="topSpeed" data-i18n="gearSpacingTopSpeed">馬力帶優先</option>
+                </select>
+                <span class="spec-note compact" data-i18n="gearSpacingModeNote">進入齒比頁時會先套入目前設定建議方案，可再自行切換。</span>
+              </label>
+              <label class="gear-field" for="gearTerminalModeSelect">
+                <span class="spec-label" data-i18n="labelTerminalMode">終端檔位目標</span>
+                <select id="gearTerminalModeSelect">
+                  <option value="redline" data-i18n="terminalModeRedline">終端上限模式</option>
+                  <option value="powerBand" data-i18n="terminalModePowerBand" selected>延伸餘裕模式</option>
+                </select>
+                <span class="spec-note compact" data-i18n="gearTerminalModeNote">終端上限會讓目標速度碰到紅線；延伸餘裕會讓目標速度落在最高馬力 RPM 到紅線之間。</span>
+              </label>
+            </div>
+
+            <div class="gear-output-panel">
+              <div class="gear-summary-grid" id="gearSummaryGrid"></div>
+              <div class="gear-ratio-grid" id="gearRatioGrid"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="symptom-page is-hidden" id="symptomPage" aria-label="試車症狀">
+        <div class="result-toolbar">
+          <button class="utility-button ghost" id="backToResultButton" type="button" data-i18n="buttonBackBase">返回基礎數值</button>
+          <div class="selected-tags" id="symptomTags"></div>
+        </div>
+        <section class="feedback-stage" aria-label="試車回饋">
+          <div class="stage-header">
+            <div>
+              <p class="eyebrow">步驟 3</p>
+              <h2 id="symptomPageTitle" data-i18n="roadTestTitle">車況調校</h2>
+            </div>
+            <button class="utility-button ghost" id="clearIssuesButton" type="button" data-i18n="buttonClearIssues">清除狀況</button>
+          </div>
+
+          <section class="manual-tune-panel" id="manualTunePanel" aria-label="實際調校數值">
+            <div class="manual-tune-header">
+              <div>
+                <p class="picker-label">實際調校數值</p>
+                <h3>可直接修改準備輸入遊戲的數值</h3>
+                <p>自訂值會優先於工具建議，標記為已套用後，遙測賽事會保存這一版數值。</p>
+              </div>
+              <div class="manual-tune-actions">
+                <span class="manual-tune-status" id="manualTuneStatus">目前使用工具建議值</span>
+                <button class="utility-button ghost compact-button" id="resetManualTuneButton" type="button">重設為建議值</button>
+                <button class="utility-button compact-button" id="markManualTuneAppliedButton" type="button">標記為已套用</button>
+              </div>
+            </div>
+            <div class="manual-tune-groups" id="manualTuneGroups"></div>
+          </section>
+
+          <div class="symptom-picker">
+            <div class="symptom-sidebar">
+              <p class="picker-label" data-i18n="symptomGroupLabel">症狀大項</p>
+              <div class="category-grid" id="issueCategoryGrid"></div>
+            </div>
+            <div class="symptom-detail">
+              <div class="symptom-detail-header">
+                <div>
+                  <p class="picker-label" id="activeCategoryLabel">轉向類症狀</p>
+                  <h3 id="activeCategoryDescription">先選大項，再勾選你試車時遇到的小項。</h3>
+                </div>
+                <span class="selected-count" id="selectedIssueCount">已選 0</span>
+              </div>
+              <div class="issue-grid" id="issueGrid"></div>
+            </div>
+            <div class="symptom-advice">
+              <div class="symptom-detail-header">
+                <div>
+                  <p class="picker-label" id="symptomAdviceLabel" data-i18n="adjustmentDirectionLabel">修改方向</p>
+                  <h3 id="symptomAdviceHintTitle" data-i18n="symptomAdviceHint">勾選症狀後，這裡會立即顯示調整建議。</h3>
+                </div>
+              </div>
+              <div class="selected-issues" id="selectedIssues"></div>
+              <div class="advice-list" id="adviceList"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="encyclopedia-page is-hidden" id="encyclopediaPage" aria-label="調校百科">
+        <div class="result-toolbar">
+          <button class="utility-button ghost" id="backFromEncyclopediaButton" type="button" data-i18n="buttonBackBase">返回基礎數值</button>
+          <div class="selected-tags" id="encyclopediaTags"></div>
+        </div>
+        <section class="encyclopedia-stage" aria-label="調校部件百科">
+          <div class="encyclopedia-layout">
+            <div class="encyclopedia-detail-panel">
+              <div class="encyclopedia-detail" id="encyclopediaDetail"></div>
+            </div>
+            <aside class="encyclopedia-parts-panel">
+              <p class="picker-label" data-i18n="encyclopediaPartsLabel">改車部件</p>
+              <div class="encyclopedia-part-list" id="encyclopediaPartList"></div>
+            </aside>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="../shared/view-runtime.js"></script>
+    <script src="app.js?v=20260712a"></script>
+  </body>
+</html>

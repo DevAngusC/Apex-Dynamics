@@ -1,0 +1,48 @@
+:root {
+  --app-bg: #09111f;
+  --app-panel: #101b2d;
+  --app-panel-strong: #162238;
+  --app-control: #0f1a2c;
+  --app-panel-alpha: rgba(15, 23, 42, 0.9);
+  --app-text: #e5edf7;
+  --app-heading: #f8fafc;
+  --app-muted: #9aa9bd;
+  --app-line: #2b3d56;
+  --app-line-strong: #4b6684;
+  --app-blue: #60a5fa;
+  --app-cyan: #22d3ee;
+  --app-orange: #fb923c;
+  --app-green: #22c55e;
+  --app-danger: #f87171;
+  --app-danger-bg: rgba(127, 29, 29, 0.24);
+  --app-shadow: 0 16px 36px rgba(0, 0, 0, 0.28);
+  --app-body-bg:
+    radial-gradient(circle at 18% 10%, rgba(34, 211, 238, 0.16), transparent 30%),
+    radial-gradient(circle at 84% 0%, rgba(251, 146, 60, 0.13), transparent 28%),
+    linear-gradient(180deg, #08111f 0%, #0c1728 44%, #09111f 100%);
+  --app-font: Inter, "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+body[data-theme="light"] {
+  --app-bg: #f7fbff;
+  --app-panel: #ffffff;
+  --app-panel-strong: #f8fbff;
+  --app-control: #ffffff;
+  --app-panel-alpha: rgba(255, 255, 255, 0.92);
+  --app-text: #1f2937;
+  --app-heading: #111827;
+  --app-muted: #64748b;
+  --app-line: #d9e3f0;
+  --app-line-strong: #a9bdd6;
+  --app-blue: #2563eb;
+  --app-cyan: #06b6d4;
+  --app-orange: #f97316;
+  --app-green: #16a34a;
+  --app-danger: #dc2626;
+  --app-danger-bg: #fff7f7;
+  --app-shadow: 0 16px 36px rgba(37, 99, 235, 0.1);
+  --app-body-bg:
+    radial-gradient(circle at 18% 10%, rgba(6, 182, 212, 0.2), transparent 30%),
+    radial-gradient(circle at 84% 0%, rgba(249, 115, 22, 0.18), transparent 28%),
+    linear-gradient(180deg, #f7fbff 0%, #eef6ff 42%, #f9fbfd 100%);
+}

@@ -1,0 +1,17 @@
+{
+  "name": "apex-dynamics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Apex Dynamics vehicle tuning and telemetry analysis desktop suite for FH6.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "node node_modules/electron/cli.js .",
+    "test": "node --test test/*.test.js",
+    "test:integration": "node node_modules/electron/cli.js test/integrated-shell-smoke.js",
+    "test:ui": "node node_modules/electron/cli.js test/ui-layout-smoke.js",
+    "test:ui:all": "npm run test:ui && npm run test:ui -- 1.25 && npm run test:ui -- 1.5"
+  },
+  "devDependencies": {
+    "electron": "^43.1.0"
+  }
+}

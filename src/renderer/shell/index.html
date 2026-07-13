@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apex Dynamics</title>
+    <link rel="stylesheet" href="../shared/tokens.css" />
+    <link rel="stylesheet" href="shell.css" />
+  </head>
+  <body data-theme="dark">
+    <header class="app-header" id="appHeader">
+      <div class="brand-block">
+        <strong>Apex Dynamics</strong>
+        <span>調校與遙測</span>
+      </div>
+
+      <nav class="primary-nav" aria-label="主要工具" role="tablist">
+        <button class="nav-button is-active" data-route="tuning" type="button" role="tab" aria-selected="true">基礎調校</button>
+        <button class="nav-button" data-route="telemetry-live" type="button" role="tab" aria-selected="false">即時遙測</button>
+        <button class="nav-button" data-route="telemetry-review" type="button" role="tab" aria-selected="false">賽事回放</button>
+      </nav>
+
+      <div class="global-status" aria-live="polite">
+        <label class="control-device-setting" for="globalControlDeviceSelect">
+          <span>操控設備</span>
+          <select id="globalControlDeviceSelect" title="套用至所有車輛配置">
+            <option value="wheel">方向盤＋踏板</option>
+            <option value="controller">手把／鍵盤</option>
+          </select>
+        </label>
+        <span class="status-pill vehicle-status" id="vehicleStatus" title="尚未偵測遊戲車輛">未偵測車輛</span>
+        <span class="status-pill" id="connectionStatus">未監聽</span>
+        <span class="status-pill" id="recordingStatus">自動錄製待命</span>
+        <label class="theme-toggle" for="themeToggle" title="切換淺色模式">
+          <input id="themeToggle" type="checkbox" aria-label="切換淺色模式" checked />
+          <span class="theme-toggle-track" aria-hidden="true">
+            <span>☀</span>
+            <span>☾</span>
+            <i></i>
+          </span>
+        </label>
+      </div>
+    </header>
+    <script src="shell.js"></script>
+  </body>
+</html>
