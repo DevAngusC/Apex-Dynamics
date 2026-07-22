@@ -65,6 +65,13 @@ test("stores applied tune revisions once inside the vehicle folder", async () =>
   const revisionsDirectory = path.join(root, "vehicles", active.id, "revisions");
   assert.equal((await fs.readdir(revisionsDirectory)).length, 1);
   assert.equal((await store.list()).profiles[0].revisionCount, 1);
+  const revisionList = await store.listRevisions(active.id);
+  assert.equal(revisionList.revisions.length, 1);
+  assert.equal(revisionList.revisions[0].label, "版本 1");
+  assert.equal(revisionList.currentRevisionId, "Revision Car-revision");
+  const revision = await store.getRevision(active.id, "Revision Car-revision");
+  assert.equal(revision.snapshot.vehicle.vehicleName, "Revision Car");
+  assert.equal(revision.snapshot.appliedTuneRevision.revisionId, "Revision Car-revision");
 });
 
 test("matches exact builds and refuses to bind a different build", async () => {

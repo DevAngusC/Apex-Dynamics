@@ -42,11 +42,16 @@ class DesktopPreferencesStore {
     return controlDevice;
   }
 
-  async setTelemetryProfileLink(profileId) {
-    const telemetryProfileLink = profileId
-      ? { profileId: normalizeProfileId(profileId), linkedAt: new Date().toISOString() }
+  async setTelemetryProfileLink(value, revisionId = null) {
+    const request = typeof value === "string" ? { profileId: value, revisionId } : value;
+    const telemetryProfileLink = request?.profileId
+      ? {
+          profileId: normalizeProfileId(request.profileId),
+          revisionId: normalizeRevisionId(request.revisionId),
+          linkedAt: new Date().toISOString()
+        }
       : null;
-    if (profileId && !telemetryProfileLink.profileId) {
+    if (request?.profileId && !telemetryProfileLink.profileId) {
       throw new TypeError("不支援的遙測車輛配置");
     }
     await this.update({ telemetryProfileLink });
@@ -115,6 +120,7 @@ function normalizeTelemetryProfileLink(value) {
   if (!profileId) return null;
   return {
     profileId,
+    revisionId: normalizeRevisionId(value?.revisionId),
     linkedAt: typeof value.linkedAt === "string" ? value.linkedAt : null
   };
 }
@@ -122,6 +128,11 @@ function normalizeTelemetryProfileLink(value) {
 function normalizeProfileId(value) {
   const profileId = String(value ?? "").trim();
   return profileId && profileId.length <= 160 ? profileId : null;
+}
+
+function normalizeRevisionId(value) {
+  const revisionId = String(value ?? "").trim();
+  return revisionId && revisionId.length <= 160 ? revisionId : null;
 }
 
 module.exports = {

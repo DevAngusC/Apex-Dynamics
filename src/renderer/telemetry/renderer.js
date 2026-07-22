@@ -183,6 +183,7 @@ const state = {
   sessionSearch: "",
   visibilityFilter: "active",
   vehicleProfiles: [],
+  revisionTargets: [],
   vehicleContext: null,
   telemetryProfileLink: null,
   changingTelemetryLink: false,
@@ -254,11 +255,7 @@ elements.telemetryProfileSelect.addEventListener("change", renderTelemetryLinkCo
 elements.attachTelemetryProfileButton.addEventListener("click", attachTelemetryProfile);
 elements.detachTelemetryProfileButton.addEventListener("click", detachTelemetryProfile);
 
-desktopApi?.onVehicleProfilesChange?.((profileState) => {
-  state.vehicleProfiles = profileState?.profiles ?? [];
-  renderSessionProfileOptions();
-  renderTelemetryLinkControls();
-});
+desktopApi?.onVehicleProfilesChange?.(() => refreshVehicleProfiles());
 desktopApi?.onVehicleContextChange?.((context) => {
   state.vehicleContext = context;
   if (Object.hasOwn(context ?? {}, "telemetryProfileLink")) {
@@ -515,7 +512,10 @@ function renderSessionContext(session) {
   elements.sessionNotesInput.value = review.notes ?? "";
   elements.modificationDirectionInput.value = review.modificationDirection ?? "";
   renderTuningContext(tuningContext);
-  renderSessionProfileOptions(vehicleContext?.linkedProfile?.id ?? "");
+  renderSessionProfileOptions(
+    vehicleContext?.linkedProfile?.id ?? "",
+    vehicleContext?.linkedRevision?.revisionId ?? tuningContext?.linkedRevisionId ?? appliedRevision?.revisionId ?? ""
+  );
 }
 
 function renderTuningContext(context) {
@@ -558,6 +558,31 @@ function renderTuningContext(context) {
   }
 }
 
+function revisionTargetValue(profileId, revisionId) {
+  return `${profileId}::${revisionId}`;
+}
+
+function parseRevisionTarget(value) {
+  const separatorIndex = String(value ?? "").indexOf("::");
+  if (separatorIndex < 1) return { profileId: null, revisionId: null };
+  return {
+    profileId: value.slice(0, separatorIndex),
+    revisionId: value.slice(separatorIndex + 2) || null,
+  };
+}
+
+function sessionRevisionTarget(session) {
+  const vehicleContext = session?.metadata?.vehicleContext;
+  const tuningContext = session?.metadata?.tuningContext;
+  return {
+    profileId: vehicleContext?.linkedProfile?.id ?? "",
+    revisionId: vehicleContext?.linkedRevision?.revisionId
+      ?? tuningContext?.linkedRevisionId
+      ?? tuningContext?.snapshot?.appliedTuneRevision?.revisionId
+      ?? "",
+  };
+}
+
 async function refreshVehicleProfiles() {
   if (!desktopApi?.listVehicleProfiles) return;
   try {
@@ -567,12 +592,23 @@ async function refreshVehicleProfiles() {
       desktopApi.getTelemetryProfileLink?.() ?? Promise.resolve(null)
     ]);
     state.vehicleProfiles = profileState?.profiles ?? [];
+    const revisionLists = await Promise.all(state.vehicleProfiles.map(async (profile) => {
+      try {
+        const result = await desktopApi.listProfileRevisions(profile.id);
+        return (result?.revisions ?? []).map((revision) => ({ profile, revision }));
+      } catch {
+        return [];
+      }
+    }));
+    state.revisionTargets = revisionLists.flat();
     state.vehicleContext = vehicleContext;
     state.telemetryProfileLink = telemetryProfileLink;
-    renderSessionProfileOptions(state.loadedSession?.metadata?.vehicleContext?.linkedProfile?.id ?? "");
+    const selectedSessionTarget = sessionRevisionTarget(state.loadedSession);
+    renderSessionProfileOptions(selectedSessionTarget.profileId, selectedSessionTarget.revisionId);
     renderTelemetryLinkControls();
   } catch {
     state.vehicleProfiles = [];
+    state.revisionTargets = [];
     renderSessionProfileOptions();
     renderTelemetryLinkControls();
   }
@@ -581,34 +617,46 @@ async function refreshVehicleProfiles() {
 function renderTelemetryLinkControls() {
   const selectedBeforeRender = elements.telemetryProfileSelect.value;
   const linkedProfileId = state.telemetryProfileLink?.profileId ?? state.vehicleContext?.linkedProfile?.id ?? "";
-  elements.telemetryProfileSelect.replaceChildren(new Option("選擇車輛配置", ""));
-  for (const profile of state.vehicleProfiles) {
-    elements.telemetryProfileSelect.append(
-      new Option(`${profile.name}${profile.hasAppliedTune ? " · 已套用" : ""}`, profile.id)
-    );
+  const linkedRevisionId = state.telemetryProfileLink?.revisionId ?? state.vehicleContext?.linkedRevision?.revisionId ?? "";
+  const linkedValue = linkedProfileId && linkedRevisionId
+    ? revisionTargetValue(linkedProfileId, linkedRevisionId)
+    : "";
+  elements.telemetryProfileSelect.replaceChildren(new Option("選擇車輛與已確認版本", ""));
+  for (const { profile, revision } of state.revisionTargets) {
+    elements.telemetryProfileSelect.append(new Option(
+      `${profile.name} · ${revision.label} · ${formatDateTime(revision.savedAt)}`,
+      revisionTargetValue(profile.id, revision.revisionId)
+    ));
   }
-  const nextSelection = state.vehicleProfiles.some((profile) => profile.id === selectedBeforeRender)
+  const nextSelection = state.revisionTargets.some(({ profile, revision }) =>
+    revisionTargetValue(profile.id, revision.revisionId) === selectedBeforeRender)
     ? selectedBeforeRender
-    : state.vehicleProfiles.some((profile) => profile.id === linkedProfileId) ? linkedProfileId : "";
+    : linkedValue;
   elements.telemetryProfileSelect.value = nextSelection;
-  elements.telemetryProfileSelect.disabled = !state.vehicleProfiles.length || state.changingTelemetryLink;
+  elements.telemetryProfileSelect.disabled = !state.revisionTargets.length || state.changingTelemetryLink;
   elements.attachTelemetryProfileButton.disabled =
-    !nextSelection || nextSelection === linkedProfileId || state.changingTelemetryLink;
+    !nextSelection || nextSelection === linkedValue || state.changingTelemetryLink;
   elements.detachTelemetryProfileButton.disabled = !linkedProfileId || state.changingTelemetryLink;
 
   const context = state.vehicleContext ?? {};
   const profileName = context.linkedProfile?.name
     ?? state.vehicleProfiles.find((profile) => profile.id === linkedProfileId)?.name
     ?? "已遺失的配置";
+  const linkedTarget = state.revisionTargets.find(({ profile, revision }) =>
+    profile.id === linkedProfileId && revision.revisionId === linkedRevisionId);
+  const targetLabel = linkedTarget
+    ? `${profileName} · ${linkedTarget.revision.label}`
+    : linkedRevisionId ? `${profileName} · 指定版本` : `${profileName} · 舊制可變配置`;
   const recordingSuffix = state.recording ? "；變更將從下一場賽事生效" : "";
   const status = context.linkStatus ?? (linkedProfileId ? "manual-unverified" : "detached");
   const labels = {
     detached: "未掛鉤；車輛辨識只作提示。",
-    "manual-exact": `已掛鉤「${profileName}」；遊戲車輛辨識相符。`,
-    "manual-build-mismatch": `已掛鉤「${profileName}」；同車型但目前改裝資料不同。`,
-    "manual-model-mismatch": `已掛鉤「${profileName}」；目前遊戲車輛是其他車型。`,
-    "manual-unverified": `已掛鉤「${profileName}」；尚無足夠辨識特徵可核對。`,
-    "missing-profile": "掛鉤的配置已不存在，請重新選擇或脫鉤。"
+    "manual-exact": `已掛鉤「${targetLabel}」；遊戲車輛辨識相符。`,
+    "manual-build-mismatch": `已掛鉤「${targetLabel}」；同車型但目前改裝資料不同。`,
+    "manual-model-mismatch": `已掛鉤「${targetLabel}」；目前遊戲車輛是其他車型。`,
+    "manual-unverified": `已掛鉤「${targetLabel}」；尚無足夠辨識特徵可核對。`,
+    "missing-profile": "掛鉤的配置已不存在，請重新選擇或脫鉤。",
+    "missing-revision": "掛鉤的調校版本已不存在，請重新指定遙測依據。"
   };
   elements.telemetryLinkStatus.textContent = `${labels[status] ?? labels.detached}${recordingSuffix}`;
   elements.telemetryLinkStatus.classList.remove("is-match", "is-warning", "is-error");
@@ -616,21 +664,21 @@ function renderTelemetryLinkControls() {
   if (["manual-build-mismatch", "manual-unverified"].includes(status)) {
     elements.telemetryLinkStatus.classList.add("is-warning");
   }
-  if (["manual-model-mismatch", "missing-profile"].includes(status)) {
+  if (["manual-model-mismatch", "missing-profile", "missing-revision"].includes(status)) {
     elements.telemetryLinkStatus.classList.add("is-error");
   }
 }
 
 async function attachTelemetryProfile() {
-  const profileId = elements.telemetryProfileSelect.value;
-  if (!profileId || state.changingTelemetryLink) return;
+  const target = parseRevisionTarget(elements.telemetryProfileSelect.value);
+  if (!target.profileId || !target.revisionId || state.changingTelemetryLink) return;
   state.changingTelemetryLink = true;
   renderTelemetryLinkControls();
   try {
-    state.telemetryProfileLink = await desktopApi.setTelemetryProfileLink(profileId);
+    state.telemetryProfileLink = await desktopApi.setTelemetryProfileLink(target);
     state.vehicleContext = await desktopApi.getVehicleContext();
     renderTelemetryLinkControls();
-    log(`已掛鉤「${state.vehicleContext?.linkedProfile?.name ?? "車輛配置"}」；後續賽事將使用這份數據。`);
+    log(`已掛鉤「${state.vehicleContext?.linkedProfile?.name ?? "車輛配置"}」的指定版本；後續賽事將使用不可變快照。`);
   } catch (error) {
     log(error.message, true);
   } finally {
@@ -656,20 +704,27 @@ async function detachTelemetryProfile() {
   }
 }
 
-function renderSessionProfileOptions(selectedProfileId = "") {
+function renderSessionProfileOptions(selectedProfileId = "", selectedRevisionId = "") {
   elements.sessionProfileSelect.replaceChildren();
-  if (!state.vehicleProfiles.length) {
-    elements.sessionProfileSelect.append(new Option("尚無可用配置", ""));
+  if (!state.revisionTargets.length) {
+    elements.sessionProfileSelect.append(new Option("尚無已確認版本", ""));
     elements.sessionProfileSelect.disabled = true;
     elements.linkSessionProfileButton.disabled = true;
     return;
   }
-  elements.sessionProfileSelect.append(new Option("選擇車輛配置", ""));
-  for (const profile of state.vehicleProfiles) {
-    elements.sessionProfileSelect.append(new Option(`${profile.name}${profile.hasAppliedTune ? " · 已套用" : ""}`, profile.id));
+  elements.sessionProfileSelect.append(new Option("選擇車輛與版本", ""));
+  for (const { profile, revision } of state.revisionTargets) {
+    elements.sessionProfileSelect.append(new Option(
+      `${profile.name} · ${revision.label} · ${formatDateTime(revision.savedAt)}`,
+      revisionTargetValue(profile.id, revision.revisionId)
+    ));
   }
-  elements.sessionProfileSelect.value = selectedProfileId && state.vehicleProfiles.some((profile) => profile.id === selectedProfileId)
-    ? selectedProfileId
+  const selectedValue = selectedProfileId && selectedRevisionId
+    ? revisionTargetValue(selectedProfileId, selectedRevisionId)
+    : "";
+  elements.sessionProfileSelect.value = state.revisionTargets.some(({ profile, revision }) =>
+    revisionTargetValue(profile.id, revision.revisionId) === selectedValue)
+    ? selectedValue
     : "";
   elements.sessionProfileSelect.disabled = !state.loadedSessionId;
   updateSessionProfileLinkState();
@@ -681,20 +736,20 @@ function updateSessionProfileLinkState() {
 
 async function linkLoadedSessionProfile() {
   const sessionId = state.loadedSessionId;
-  const profileId = elements.sessionProfileSelect.value;
-  if (!sessionId || !profileId) return;
+  const target = parseRevisionTarget(elements.sessionProfileSelect.value);
+  if (!sessionId || !target.profileId || !target.revisionId) return;
   elements.linkSessionProfileButton.disabled = true;
   elements.linkSessionProfileButton.textContent = "正在連結";
   try {
-    const session = await api.linkSessionProfile(sessionId, profileId);
+    const session = await api.linkSessionProfile(sessionId, target);
     state.loadedSession = session;
     updateSession(session);
     await refreshSessions();
-    log("已將賽事連結到車輛配置；此操作不代表該調校在比賽當時已套用。");
+    log("已將賽事連結到指定調校版本；此操作不代表該版本在比賽當時已套用。");
   } catch (error) {
     log(error.message, true);
   } finally {
-    elements.linkSessionProfileButton.textContent = "連結此賽事";
+    elements.linkSessionProfileButton.textContent = "連結此版本";
     updateSessionProfileLinkState();
   }
 }
@@ -714,6 +769,7 @@ function formatVehicleMatchStatus(context) {
     "manual-model-mismatch": "賽前人工掛鉤 · 車型不符",
     "manual-unverified": "賽前人工掛鉤 · 未驗證",
     "missing-profile": "掛鉤配置已遺失",
+    "missing-revision": "掛鉤版本已遺失",
     "post-race-manual": "賽後人工連結",
     "manually-linked": "賽後人工連結"
   };

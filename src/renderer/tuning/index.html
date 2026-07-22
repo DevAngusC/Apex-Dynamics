@@ -20,19 +20,32 @@
         </div>
       </header>
 
-      <section class="vehicle-profile-bar" aria-label="車輛配置管理">
+      <section class="workspace-context-bar" aria-label="目前調校工作狀態">
         <label class="vehicle-profile-field" for="vehicleProfileSelect">
-          <span>車輛配置</span>
+          <span>目前車輛</span>
           <select id="vehicleProfileSelect" disabled>
             <option value="">正在載入配置</option>
           </select>
         </label>
-        <span class="vehicle-profile-status" id="vehicleProfileStatus">尚未收到遊戲車輛資料</span>
-        <div class="vehicle-profile-actions">
-          <button class="utility-button ghost" id="newVehicleProfileButton" type="button">新增配置</button>
-          <button class="utility-button ghost" id="openVehicleProfileFolderButton" type="button" disabled>開啟資料夾</button>
-          <button class="utility-button" id="bindVehicleProfileButton" type="button" disabled>記錄辨識特徵</button>
+        <div class="workspace-state-grid" aria-label="配置狀態">
+          <div class="workspace-state-item">
+            <span>工作配置</span>
+            <strong id="workspaceDraftStatus">已自動儲存</strong>
+          </div>
+          <div class="workspace-state-item">
+            <span>目前車上</span>
+            <strong class="applied-tune-status" id="appliedTuneStatus">尚未確認</strong>
+          </div>
+          <div class="workspace-state-item">
+            <span>遙測依據</span>
+            <strong id="workspaceTelemetryStatus">未掛鉤</strong>
+          </div>
         </div>
+        <div class="workspace-context-actions">
+          <button class="utility-button ghost" id="vehicleManagerButton" type="button">車輛管理</button>
+          <button class="primary-button" id="prepareTestButton" type="button">準備試車</button>
+        </div>
+        <p class="vehicle-profile-status" id="vehicleProfileStatus">尚未收到遊戲車輛資料</p>
       </section>
 
       <section class="config-page is-hidden" id="configPage" aria-label="調校配置">
@@ -124,13 +137,11 @@
             </label>
           </div>
           <div class="toolbar-actions">
-            <button class="primary-button" id="startTestButton" type="button" data-i18n="buttonStartTest">車況調校</button>
+            <button class="primary-button" id="startTestButton" type="button" data-i18n="buttonStartTest">依試車狀況調整</button>
             <button class="utility-button" id="gearButton" type="button" data-i18n="buttonGearCalculator">齒比計算器</button>
             <button class="utility-button" id="copyButton" type="button" data-i18n="buttonCopy">複製數值</button>
-            <button class="utility-button" id="markAppliedTuneButton" type="button">標記為已套用</button>
-            <span class="applied-tune-status" id="appliedTuneStatus">尚未確認實際套用值</span>
-            <button class="utility-button ghost" id="saveJsonButton" type="button" data-i18n="buttonSaveJson">儲存設定</button>
-            <button class="utility-button ghost" id="loadJsonButton" type="button" data-i18n="buttonLoadJson">載入設定</button>
+            <button class="utility-button ghost" id="saveJsonButton" type="button" data-i18n="buttonSaveJson">匯出設定檔</button>
+            <button class="utility-button ghost" id="loadJsonButton" type="button" data-i18n="buttonLoadJson">匯入設定檔</button>
             <input class="sr-only" id="loadJsonInput" type="file" accept="application/json,.json" aria-hidden="true" tabindex="-1" />
             <button class="utility-button ghost" id="resetButton" type="button" data-i18n="buttonReset">重置</button>
           </div>
@@ -323,22 +334,21 @@
           <div class="stage-header">
             <div>
               <p class="eyebrow">步驟 3</p>
-              <h2 id="symptomPageTitle" data-i18n="roadTestTitle">車況調校</h2>
+              <h2 id="symptomPageTitle" data-i18n="roadTestTitle">依試車狀況調整</h2>
             </div>
             <button class="utility-button ghost" id="clearIssuesButton" type="button" data-i18n="buttonClearIssues">清除狀況</button>
           </div>
 
-          <section class="manual-tune-panel" id="manualTunePanel" aria-label="實際調校數值">
+          <section class="manual-tune-panel" id="manualTunePanel" aria-label="工作配置數值">
             <div class="manual-tune-header">
               <div>
-                <p class="picker-label">實際調校數值</p>
-                <h3>可直接修改準備輸入遊戲的數值</h3>
-                <p>自訂值會優先於工具建議，標記為已套用後，遙測賽事會保存這一版數值。</p>
+                <p class="picker-label">工作配置數值</p>
+                <h3>鎖定指定數值，重新協調其他建議</h3>
+                <p>修改欄位會成為鎖定值；工具只重算其他相關欄位，不會反向改動鎖定值。完成後使用「準備試車」確認版本。</p>
               </div>
               <div class="manual-tune-actions">
                 <span class="manual-tune-status" id="manualTuneStatus">目前使用工具建議值</span>
                 <button class="utility-button ghost compact-button" id="resetManualTuneButton" type="button">重設為建議值</button>
-                <button class="utility-button compact-button" id="markManualTuneAppliedButton" type="button">標記為已套用</button>
               </div>
             </div>
             <div class="manual-tune-groups" id="manualTuneGroups"></div>
@@ -390,6 +400,75 @@
           </div>
         </section>
       </section>
+
+      <dialog class="workflow-dialog vehicle-manager-dialog" id="vehicleManagerDialog">
+        <form method="dialog" class="workflow-dialog-shell">
+          <header class="workflow-dialog-header">
+            <div>
+              <p class="eyebrow">VEHICLE &amp; VERSION</p>
+              <h2>車輛與版本管理</h2>
+              <p>車輛保存工作配置；每次確認輸入 FH6 後會建立不可變版本。</p>
+            </div>
+            <button class="icon-close-button" value="cancel" type="submit" aria-label="關閉">×</button>
+          </header>
+          <section class="manager-current-vehicle">
+            <div>
+              <span>目前車輛</span>
+              <strong id="managerVehicleName">尚未建立配置</strong>
+            </div>
+            <div class="vehicle-profile-actions">
+              <button class="utility-button ghost" id="newVehicleProfileButton" type="button">新增車輛</button>
+              <button class="utility-button ghost" id="openVehicleProfileFolderButton" type="button" disabled>開啟資料夾</button>
+              <button class="utility-button" id="bindVehicleProfileButton" type="button" title="保存目前 FH6 車輛特徵，只用於之後提示是否選錯車輛" disabled>記錄目前遊戲車輛</button>
+            </div>
+          </section>
+          <section class="version-history-section">
+            <div class="section-heading-row">
+              <div>
+                <h3>已確認版本</h3>
+                <p>可載入成新的工作起點，或指定為後續遙測依據。</p>
+              </div>
+              <span id="managerVersionCount">0 個版本</span>
+            </div>
+            <div class="version-history-list" id="versionHistoryList"></div>
+          </section>
+        </form>
+      </dialog>
+
+      <dialog class="workflow-dialog prepare-test-dialog" id="prepareTestDialog">
+        <form method="dialog" class="workflow-dialog-shell" id="prepareTestForm">
+          <header class="workflow-dialog-header">
+            <div>
+              <p class="eyebrow">READY TO TEST</p>
+              <h2>準備試車</h2>
+              <p>確認這組數值已輸入 FH6，工具會建立一個不再變動的調校版本。</p>
+            </div>
+            <button class="icon-close-button" value="cancel" type="submit" aria-label="關閉">×</button>
+          </header>
+          <div class="prepare-summary-grid">
+            <div><span>車輛</span><strong id="prepareVehicleName">-</strong></div>
+            <div><span>工作配置</span><strong id="prepareWorkSummary">-</strong></div>
+            <div><span>目前車上</span><strong id="prepareInstalledSummary">-</strong></div>
+            <div><span>與車上版本差異</span><strong id="prepareDifferenceSummary">-</strong></div>
+          </div>
+          <label class="prepare-note-field" for="prepareTuneNote">
+            <span>版本備註（選填）</span>
+            <input id="prepareTuneNote" type="text" maxlength="100" placeholder="例如：降低後差加速，改善二檔出彎打滑" />
+          </label>
+          <label class="prepare-link-toggle">
+            <input id="prepareTelemetryLink" type="checkbox" checked />
+            <span>
+              <strong>設為後續遙測依據</strong>
+              <small>錄製賽事會保存這個不可變版本，不會跟著工作配置變動。</small>
+            </span>
+          </label>
+          <footer class="workflow-dialog-actions">
+            <button class="utility-button ghost" value="cancel" type="submit">取消</button>
+            <button class="utility-button" id="confirmAppliedTuneButton" type="button">確認已輸入 FH6</button>
+            <button class="primary-button" id="confirmAndOpenTelemetryButton" type="button">確認並前往即時遙測</button>
+          </footer>
+        </form>
+      </dialog>
     </main>
 
     <script src="../shared/view-runtime.js"></script>

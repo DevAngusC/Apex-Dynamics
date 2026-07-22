@@ -15,6 +15,10 @@ const { buildKey, createVehicleSignature, describeVehicle, signatureMatch } = re
 const { createViewRouter, routeTitle } = require("./view-router");
 
 const DEFAULT_SHELL_HEIGHT = 76;
+const STABLE_USER_DATA_DIRECTORY = "fh6-tune-telemetry";
+
+// Keep existing vehicle profiles, tune revisions, telemetry sessions and preferences after product renames.
+app.setPath("userData", path.join(app.getPath("appData"), STABLE_USER_DATA_DIRECTORY));
 
 let mainWindow = null;
 let tuningView = null;
@@ -204,6 +208,18 @@ async function resolveVehicleContext(sample) {
   const manuallyLinkedProfile = telemetryProfileLink?.profileId
     ? await vehicleProfileStore.getProfile(telemetryProfileLink.profileId)
     : null;
+  let manuallyLinkedRevision = null;
+  let linkedRevisionMissing = false;
+  if (manuallyLinkedProfile && telemetryProfileLink?.revisionId) {
+    try {
+      manuallyLinkedRevision = await vehicleProfileStore.getRevision(
+        manuallyLinkedProfile.id,
+        telemetryProfileLink.revisionId
+      );
+    } catch {
+      linkedRevisionMissing = true;
+    }
+  }
   if (!observedVehicle) {
     return {
       schema: "fh6-tune-telemetry.vehicle-context.v1",
@@ -211,8 +227,11 @@ async function resolveVehicleContext(sample) {
       observedLabel: "尚未偵測車輛",
       matchStatus: "unavailable",
       detectionStatus: "unavailable",
-      linkStatus: manuallyLinkedProfile ? "manual-unverified" : telemetryProfileLink ? "missing-profile" : "detached",
-      linkedProfile: manuallyLinkedProfile ? profileReference(manuallyLinkedProfile) : null,
+      linkStatus: linkedRevisionMissing
+        ? "missing-revision"
+        : manuallyLinkedProfile ? "manual-unverified" : telemetryProfileLink ? "missing-profile" : "detached",
+      linkedProfile: manuallyLinkedProfile ? profileReference(manuallyLinkedProfile, manuallyLinkedRevision) : null,
+      linkedRevision: manuallyLinkedRevision ? revisionReference(manuallyLinkedRevision) : null,
       telemetryProfileLink,
       suggestedProfile: null,
       candidates: []
@@ -225,17 +244,19 @@ async function resolveVehicleContext(sample) {
     observedLabel: describeVehicle(observedVehicle),
     matchStatus: resolution.status,
     detectionStatus: resolution.status,
-    linkStatus: telemetryLinkStatus(manuallyLinkedProfile, observedVehicle),
-    linkedProfile: manuallyLinkedProfile ? profileReference(manuallyLinkedProfile) : null,
+    linkStatus: telemetryLinkStatus(manuallyLinkedProfile, observedVehicle, linkedRevisionMissing),
+    linkedProfile: manuallyLinkedProfile ? profileReference(manuallyLinkedProfile, manuallyLinkedRevision) : null,
+    linkedRevision: manuallyLinkedRevision ? revisionReference(manuallyLinkedRevision) : null,
     telemetryProfileLink,
     suggestedProfile: resolution.profile ? profileReference(resolution.profile) : null,
     candidates: resolution.candidates ?? []
   };
 }
 
-function telemetryLinkStatus(profile, observedVehicle) {
+function telemetryLinkStatus(profile, observedVehicle, linkedRevisionMissing = false) {
   if (!telemetryProfileLink) return "detached";
   if (!profile) return "missing-profile";
+  if (linkedRevisionMissing) return "missing-revision";
   if (!observedVehicle || !profile.telemetrySignatures?.length) return "manual-unverified";
   const matches = profile.telemetrySignatures.map((signature) => signatureMatch(signature, observedVehicle));
   if (matches.includes("exact")) return "manual-exact";
@@ -265,11 +286,21 @@ async function createSessionMetadataForSample(sample) {
   if (!context.linkedProfile) return metadata;
   const profile = await vehicleProfileStore.getProfile(context.linkedProfile.id);
   if (!profile?.draft) return metadata;
-  const tuningMetadata = createTuningSessionMetadata({ savedAt: profile.updatedAt, payload: profile.draft });
+  let source = { savedAt: profile.updatedAt, payload: profile.draft };
+  if (telemetryProfileLink?.revisionId) {
+    try {
+      const revision = await vehicleProfileStore.getRevision(profile.id, telemetryProfileLink.revisionId);
+      source = { savedAt: revision.savedAt, payload: revision.snapshot };
+    } catch {
+      return metadata;
+    }
+  }
+  const tuningMetadata = createTuningSessionMetadata(source);
   if (tuningMetadata.tuningContext) {
     tuningMetadata.tuningContext.linkOrigin = "manual-pre-race";
     tuningMetadata.tuningContext.linkedAt = telemetryProfileLink?.linkedAt ?? null;
     tuningMetadata.tuningContext.userSelectedAtCapture = true;
+    tuningMetadata.tuningContext.linkedRevisionId = telemetryProfileLink?.revisionId ?? null;
   }
   return {
     ...metadata,
@@ -277,12 +308,22 @@ async function createSessionMetadataForSample(sample) {
   };
 }
 
-function profileReference(profile) {
+function profileReference(profile, revision = null) {
   return {
     id: profile.id,
     name: profile.name,
     updatedAt: profile.updatedAt,
-    hasAppliedTune: Boolean(profile.draft?.appliedTuneRevision?.revisionId)
+    hasAppliedTune: Boolean(profile.draft?.appliedTuneRevision?.revisionId),
+    linkedRevisionId: revision?.revisionId ?? null,
+    linkedRevisionSavedAt: revision?.savedAt ?? null
+  };
+}
+
+function revisionReference(revision) {
+  return {
+    revisionId: revision.revisionId,
+    savedAt: revision.savedAt ?? null,
+    note: revision.snapshot?.appliedTuneRevision?.note ?? ""
   };
 }
 

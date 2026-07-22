@@ -60,6 +60,63 @@ class VehicleProfileStore {
     return this.profileDirectory(profile.id);
   }
 
+  async listRevisions(profileId) {
+    await this.loadData();
+    const profile = this.data.profiles.find((item) => item.id === profileId);
+    if (!profile) throw new Error("找不到指定的車輛配置");
+    const revisionsDirectory = path.join(this.profileDirectory(profile.id), "revisions");
+    const revisions = [];
+    try {
+      const entries = await fs.readdir(revisionsDirectory, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+        try {
+          const revision = JSON.parse(await fs.readFile(path.join(revisionsDirectory, entry.name), "utf8"));
+          if (revision?.schema === REVISION_SCHEMA && revision.profileId === profile.id && revision.revisionId) {
+            revisions.push(revision);
+          }
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+        }
+      }
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+    revisions.sort((left, right) => Date.parse(left.savedAt ?? 0) - Date.parse(right.savedAt ?? 0));
+    return {
+      profileId: profile.id,
+      currentRevisionId: normalizeName(profile.draft?.appliedTuneRevision?.revisionId) || null,
+      revisions: revisions.map((revision, index) => revisionSummary(revision, index + 1)).reverse()
+    };
+  }
+
+  async getRevision(profileId, revisionId) {
+    await this.loadData();
+    const profile = this.data.profiles.find((item) => item.id === profileId);
+    if (!profile) throw new Error("找不到指定的車輛配置");
+    const normalizedRevisionId = normalizeName(revisionId);
+    if (!normalizedRevisionId) throw new TypeError("無效的調校版本 ID");
+    const filePath = path.join(
+      this.profileDirectory(profile.id),
+      "revisions",
+      revisionFileName(normalizedRevisionId)
+    );
+    try {
+      const revision = JSON.parse(await fs.readFile(filePath, "utf8"));
+      if (
+        revision?.schema !== REVISION_SCHEMA ||
+        revision.profileId !== profile.id ||
+        revision.revisionId !== normalizedRevisionId
+      ) {
+        throw new Error("調校版本內容不符");
+      }
+      return clone(revision);
+    } catch (error) {
+      if (error?.code === "ENOENT") throw new Error("找不到指定的調校版本");
+      throw error;
+    }
+  }
+
   async create({ name, draft } = {}) {
     await this.loadData();
     if (!isPlainObject(draft)) throw new TypeError("車輛配置內容無效");
@@ -347,6 +404,7 @@ function normalizeProfile(profile) {
 }
 
 function profileSummary(profile) {
+  const appliedRevision = profile.draft?.appliedTuneRevision;
   return {
     id: profile.id,
     name: profile.name,
@@ -354,8 +412,25 @@ function profileSummary(profile) {
     lastUsedAt: profile.lastUsedAt,
     telemetrySignatures: clone(profile.telemetrySignatures),
     hasTuneData: Object.keys(profile.draft ?? {}).length > 0,
-    hasAppliedTune: Boolean(profile.draft?.appliedTuneRevision?.revisionId),
+    hasAppliedTune: Boolean(appliedRevision?.revisionId),
+    appliedRevisionId: normalizeName(appliedRevision?.revisionId) || null,
+    appliedRevisionConfirmedAt: typeof appliedRevision?.confirmedAt === "string" ? appliedRevision.confirmedAt : null,
     revisionCount: profile.revisionCount ?? 0
+  };
+}
+
+function revisionSummary(revision, ordinal) {
+  const applied = revision.snapshot?.appliedTuneRevision ?? {};
+  return {
+    revisionId: revision.revisionId,
+    ordinal,
+    label: `版本 ${ordinal}`,
+    savedAt: revision.savedAt ?? applied.confirmedAt ?? null,
+    parentRevisionId: normalizeName(applied.parentRevisionId) || null,
+    note: normalizeName(applied.note) || "",
+    source: applied.source === "manual" ? "manual" : "recommended",
+    manualOverrideCount: Array.isArray(applied.manualOverrideKeys) ? applied.manualOverrideKeys.length : 0,
+    linkedRecommendationCount: Array.isArray(applied.linkedRecommendationKeys) ? applied.linkedRecommendationKeys.length : 0
   };
 }
 

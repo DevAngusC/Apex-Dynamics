@@ -270,12 +270,12 @@ const translations = {
     configSpecNote: "以車頭承重比例輸入，例如 52 代表前 52% / 後 48%。胎規格請輸入 Forza 顯示格式，例如 265/35R19。",
     buttonGenerate: "產生基礎數值",
     buttonBackConfig: "返回配置",
-    buttonStartTest: "車況調校",
+    buttonStartTest: "依試車狀況調整",
     buttonTuneSolutions: "調校應對方案",
     buttonGearCalculator: "齒比計算器",
     buttonCopy: "複製數值",
-    buttonSaveJson: "儲存設定",
-    buttonLoadJson: "載入設定",
+    buttonSaveJson: "匯出設定檔",
+    buttonLoadJson: "匯入設定檔",
     buttonReset: "重置",
     buttonResetRange: "重設範圍",
     buttonResetAvailability: "全部可調",
@@ -304,7 +304,7 @@ const translations = {
     terminalModePowerBand: "延伸餘裕模式",
     labelFinalDrive: "終傳比",
     unitSecond: "秒",
-    roadTestTitle: "車況調校",
+    roadTestTitle: "依試車狀況調整",
     solutionTitle: "調校應對方案",
     solutionModeChip: "獨立應對方案",
     symptomGroupLabel: "症狀大項",
@@ -368,9 +368,9 @@ const translations = {
     selectedCount: "已選 {count}",
     adviceEmpty: "選取試車狀況後，這裡會整理成調整順序。",
     linkedTuneEmpty: "勾選車況後，這裡會顯示依目前基礎數值優化後的建議數值。",
-    buttonApplySymptomAdjustment: "應用修改",
-    applySymptomAdjustmentHint: "套用後會清空目前勾選，並保留已應用症狀標籤。",
-    appliedSymptomAdjustmentHint: "目前數值已包含已應用修改。",
+    buttonApplySymptomAdjustment: "加入工作配置",
+    applySymptomAdjustmentHint: "加入後會清空目前勾選，並保留已納入的症狀標籤。",
+    appliedSymptomAdjustmentHint: "工作配置已包含剛才加入的修改。",
     removeAppliedSymptomAdjustment: "取消這次修改：{label}",
     adviceAlternativeTarget: "替代：{target}",
     adviceAlternativeText: "原本可調整「{target}」，但目前標記為不可調。先改用 {fallbacks} 小幅補償，試車後再微調。",
@@ -4247,6 +4247,51 @@ const ranges = {
   diffCenter: [0, 100],
 };
 
+const MANUAL_RECALCULATION_VERSION = "linked-v1";
+const MANUAL_RECALCULATION_MAX_DELTA = 0.4;
+const manualTuneFieldLabels = Object.fromEntries(
+  manualTuneGroups.flatMap((group) => group.fields.map(([key, label]) => [key, label])),
+);
+
+// Each coefficient uses normalized source and target ranges. Recalculation is
+// deliberately one-way: locked inputs influence unlocked suggestions only.
+const manualTuneDependencyRules = {
+  tireFront: { camberFront: 0.05, arbFront: 0.04, reboundFront: 0.05 },
+  tireRear: { camberRear: 0.05, arbRear: 0.04, reboundRear: 0.05 },
+  finalDrive: {
+    tireFront: -0.03,
+    tireRear: -0.05,
+    reboundFront: -0.03,
+    reboundRear: -0.05,
+    diffFrontAccel: -0.1,
+    diffRearAccel: -0.14,
+  },
+  camberFront: { camberRear: 0.18, arbFront: 0.03 },
+  camberRear: { camberFront: 0.12, arbRear: 0.03 },
+  toeFront: { toeRear: 0.08 },
+  toeRear: { toeFront: 0.05 },
+  caster: { camberFront: 0.07, reboundFront: 0.03 },
+  arbFront: { arbRear: 0.45, springFront: 0.12, reboundFront: 0.08 },
+  arbRear: { arbFront: 0.35, springRear: 0.12, reboundRear: 0.08 },
+  springFront: { springRear: 0.35, arbFront: 0.08, reboundFront: 0.22, bumpFront: 0.14 },
+  springRear: { springFront: 0.35, arbRear: 0.08, reboundRear: 0.22, bumpRear: 0.14 },
+  rideFront: { rideRear: 0.6, springFront: 0.08, reboundFront: 0.06 },
+  rideRear: { rideFront: 0.6, springRear: 0.08, reboundRear: 0.06 },
+  reboundFront: { reboundRear: 0.25, springFront: 0.1, bumpFront: 0.3 },
+  reboundRear: { reboundFront: 0.25, springRear: 0.1, bumpRear: 0.3 },
+  bumpFront: { bumpRear: 0.2, reboundFront: 0.25 },
+  bumpRear: { bumpFront: 0.2, reboundRear: 0.25 },
+  aeroFront: { aeroRear: 0.5, springFront: 0.18, reboundFront: 0.12, bumpFront: 0.08 },
+  aeroRear: { aeroFront: 0.42, springRear: 0.18, reboundRear: 0.12, bumpRear: 0.08 },
+  brakeBalance: { reboundFront: 0.08, reboundRear: -0.04, diffFrontDecel: 0.08, diffRearDecel: -0.08 },
+  brakePressure: { tireFront: -0.03, bumpFront: 0.08, bumpRear: 0.05 },
+  diffFrontAccel: { tireFront: -0.04, arbFront: -0.04, reboundFront: -0.06 },
+  diffRearAccel: { tireRear: -0.05, arbRear: -0.05, reboundRear: -0.07 },
+  diffFrontDecel: { brakeBalance: 0.05, reboundFront: 0.04 },
+  diffRearDecel: { brakeBalance: -0.05, reboundRear: 0.04 },
+  diffCenter: { diffFrontAccel: 0.04, diffRearAccel: -0.04 },
+};
+
 function createAdjustmentRanges() {
   return Object.fromEntries(
     Object.entries(DEFAULT_ADJUSTMENT_RANGES).map(([groupId, values]) => [groupId, { ...values }]),
@@ -7487,6 +7532,17 @@ function settingHasManualValue(settingKey) {
   return manualKeysForSetting(settingKey).some((key) => Object.prototype.hasOwnProperty.call(overrides, key));
 }
 
+function settingLinkedRecommendation(settingKey, context = manualTuneRecalculationContext()) {
+  const keys = manualKeysForSetting(settingKey);
+  const linkedKeys = keys.filter((key) => context.linkedKeys.includes(key));
+  const sourceKeys = [...new Set(linkedKeys.flatMap((key) => context.sourcesByKey[key] ?? []))];
+  return { linkedKeys, sourceKeys };
+}
+
+function settingHasLinkedRecommendation(settingKey) {
+  return settingLinkedRecommendation(settingKey).linkedKeys.length > 0;
+}
+
 function settingExplanation(card, tune) {
   const [label, key, , note] = card;
   const availabilityStatus = settingAvailabilityStatus(key);
@@ -7502,7 +7558,17 @@ function settingExplanation(card, tune) {
     const unit = settingUnit(card);
     const currentValue = `${settingValue(card, tune)}${unit ? ` ${unit}` : ""}`;
     const recommendedValue = `${settingValue(card, buildTune())}${unit ? ` ${unit}` : ""}`;
-    return `${label}目前使用者自訂為 ${currentValue}，工具原始建議為 ${recommendedValue}。標記為已套用後，遙測會使用自訂值。`;
+    return `${label}包含使用者鎖定值，目前為 ${currentValue}，工具原始建議為 ${recommendedValue}。其他未鎖定欄位會依此重新協調；完成準備試車確認後，遙測可鎖定使用這個版本。`;
+  }
+  if (settingHasLinkedRecommendation(key)) {
+    const recalculation = manualTuneRecalculationContext();
+    const sourceLabels = settingLinkedRecommendation(key, recalculation).sourceKeys
+      .map((sourceKey) => manualTuneFieldLabels[sourceKey] ?? sourceKey)
+      .join("、");
+    const unit = settingUnit(card);
+    const currentValue = `${settingValue(card, tune)}${unit ? ` ${unit}` : ""}`;
+    const baseValue = `${settingValue(card, recalculation.baseTune)}${unit ? ` ${unit}` : ""}`;
+    return `${label}已依鎖定的${sourceLabels || "工作配置數值"}連動調整為 ${currentValue}，原始基準為 ${baseValue}。這是單向協調建議，不會反向改動使用者鎖定值。`;
   }
   const { race, tuneFocus, engine, drive, controlDevice } = selectedOptions();
   const separator = currentLanguage() === "en" ? ", " : "、";
@@ -7571,9 +7637,11 @@ function renderSetup(tune) {
       const wide = key === "diff" || key === "brake" ? " wide" : "";
       const unavailableClass = availabilityStatus !== "available" ? " is-unavailable" : "";
       const manualClass = settingHasManualValue(key) ? " is-manual" : "";
+      const linkedClass = settingHasLinkedRecommendation(key) ? " is-linked" : "";
       const explanation = settingExplanation(localizedCard, tune);
       const unitMarkup = unit ? `<span class="setting-unit">${unit}</span>` : "";
-      const manualMarkup = settingHasManualValue(key) ? `<span class="setting-manual-chip">自訂</span>` : "";
+      const manualMarkup = settingHasManualValue(key) ? `<span class="setting-manual-chip">鎖定</span>` : "";
+      const linkedMarkup = settingHasLinkedRecommendation(key) ? `<span class="setting-linked-chip">連動</span>` : "";
       const unavailableMarkup =
         availabilityStatus !== "available"
           ? `<span class="setting-unavailable-chip">${unavailableLabelForStatus(availabilityStatus)}</span>`
@@ -7584,13 +7652,14 @@ function renderSetup(tune) {
           ? `<p class="setting-compensation-note">${escapeHtml(compensation)}</p>`
           : "";
       return `
-        <article class="setting-card${wide}${unavailableClass}${manualClass}">
+        <article class="setting-card${wide}${unavailableClass}${manualClass}${linkedClass}">
           <div>
             <div class="setting-label">${label}</div>
             <div class="setting-value">
               <span>${settingValue(localizedCard, tune)}</span>
               ${unitMarkup}
               ${manualMarkup}
+              ${linkedMarkup}
               ${unavailableMarkup}
               <span class="setting-help" tabindex="0" aria-label="${escapeHtml(explanation)}" title="${escapeHtml(explanation)}" data-tooltip="${escapeHtml(explanation)}">?</span>
             </div>
@@ -7762,13 +7831,18 @@ function tuneSnapshot(values, gameValues = gameTuneValues(values)) {
 }
 
 function recommendedTuneSnapshot() {
-  const values = { ...buildTune() };
+  const values = { ...manualTuneRecalculationContext().tune };
   return tuneSnapshot(values);
 }
 
 function effectiveTuneSnapshot() {
-  const values = currentTuneValues();
   const manualOverrides = activeManualTuneOverrides();
+  const recalculation = manualTuneRecalculationContext(manualOverrides);
+  const values = { ...recalculation.tune };
+  for (const [key, value] of Object.entries(manualOverrides)) {
+    values[key] = internalTuneValueFromGame(key, value);
+  }
+  clampTune(values);
   const gameValues = {
     ...gameTuneValues(values),
     ...manualOverrides,
@@ -7777,6 +7851,8 @@ function effectiveTuneSnapshot() {
     ...tuneSnapshot(values, gameValues),
     source: Object.keys(manualOverrides).length ? "manual" : "recommended",
     manualOverrideKeys: Object.keys(manualOverrides),
+    linkedRecommendationKeys: [...recalculation.linkedKeys],
+    manualRecalculationVersion: MANUAL_RECALCULATION_VERSION,
   };
 }
 
@@ -7828,16 +7904,76 @@ function internalTuneValueFromGame(key, gameValue) {
   return baseRange[0] + ratio * (baseRange[1] - baseRange[0]);
 }
 
+function manualTuneRecalculationContext(overrides = activeManualTuneOverrides()) {
+  const baseTune = buildTune();
+  const tune = { ...baseTune };
+  const lockedKeys = new Set(Object.keys(overrides));
+  const sourcesByKey = {};
+
+  for (const [sourceKey, gameValue] of Object.entries(overrides)) {
+    const sourceRange = ranges[sourceKey];
+    const rules = manualTuneDependencyRules[sourceKey];
+    if (!sourceRange || !rules) continue;
+    const sourceSpan = sourceRange[1] - sourceRange[0];
+    if (!sourceSpan) continue;
+    const internalValue = internalTuneValueFromGame(sourceKey, gameValue);
+    const sourceDelta = clampNumber(
+      (internalValue - baseTune[sourceKey]) / sourceSpan,
+      -MANUAL_RECALCULATION_MAX_DELTA,
+      MANUAL_RECALCULATION_MAX_DELTA,
+    );
+    if (Math.abs(sourceDelta) < TUNE_DELTA_EPSILON) continue;
+
+    for (const [targetKey, coefficient] of Object.entries(rules)) {
+      const targetRange = ranges[targetKey];
+      if (!targetRange || lockedKeys.has(targetKey) || !manualTuneFieldAvailable(targetKey)) continue;
+      const amount = sourceDelta * (targetRange[1] - targetRange[0]) * coefficient;
+      if (!Number.isFinite(amount) || Math.abs(amount) < TUNE_DELTA_EPSILON) continue;
+      tune[targetKey] = (Number(tune[targetKey]) || 0) + amount;
+      sourcesByKey[targetKey] ??= [];
+      if (!sourcesByKey[targetKey].includes(sourceKey)) sourcesByKey[targetKey].push(sourceKey);
+    }
+  }
+
+  clampTune(tune);
+  const linkedKeys = Object.keys(sourcesByKey).filter(
+    (key) => Math.abs((Number(tune[key]) || 0) - (Number(baseTune[key]) || 0)) >= TUNE_DELTA_EPSILON,
+  );
+  return { baseTune, tune, lockedKeys, linkedKeys, sourcesByKey };
+}
+
+function manualTuneRecommendationForKey(key) {
+  const overrides = { ...activeManualTuneOverrides() };
+  delete overrides[key];
+  return gameTuneValues(manualTuneRecalculationContext(overrides).tune)[key];
+}
+
+function manualTuneHint(key, context, recommended, baseRecommended, isCustom, isLinked) {
+  if (isCustom) {
+    const unlockedValue = manualTuneRecommendationForKey(key);
+    return `已鎖定；解除後建議 ${formatManualTuneValue(key, unlockedValue)}`;
+  }
+  if (isLinked) {
+    const sources = (context.sourcesByKey[key] ?? [])
+      .map((sourceKey) => manualTuneFieldLabels[sourceKey] ?? sourceKey)
+      .slice(0, 2)
+      .join("、");
+    return `連動建議；依 ${sources || "鎖定值"} 調整（原 ${formatManualTuneValue(key, baseRecommended[key])}）`;
+  }
+  return `基準建議 ${formatManualTuneValue(key, recommended[key])}`;
+}
+
 function currentTuneValues() {
-  const tune = { ...buildTune() };
-  for (const [key, value] of Object.entries(activeManualTuneOverrides())) {
+  const overrides = activeManualTuneOverrides();
+  const tune = { ...manualTuneRecalculationContext(overrides).tune };
+  for (const [key, value] of Object.entries(overrides)) {
     tune[key] = internalTuneValueFromGame(key, value);
   }
   return clampTune(tune);
 }
 
 function manualTuneRecommendedValues() {
-  return gameTuneValues(buildTune());
+  return gameTuneValues(manualTuneRecalculationContext().tune);
 }
 
 function renderManualTuneEditor() {
@@ -7848,10 +7984,10 @@ function renderManualTuneEditor() {
   panel.classList.toggle("is-hidden", isStandaloneSymptomMode());
   if (isStandaloneSymptomMode()) return;
 
-  const recommended = manualTuneRecommendedValues();
-  const overrideCount = Object.keys(activeManualTuneOverrides()).length;
-  status.textContent = overrideCount ? `已自訂 ${overrideCount} 項，遙測將使用這組數值` : "目前使用工具建議值";
-  status.classList.toggle("is-custom", overrideCount > 0);
+  const context = manualTuneRecalculationContext();
+  const recommended = gameTuneValues(context.tune);
+  const baseRecommended = gameTuneValues(context.baseTune);
+  renderManualTuneStatus(context);
   groups.innerHTML = manualTuneGroups
     .map((group) => `
       <section class="manual-tune-group">
@@ -7860,10 +7996,11 @@ function renderManualTuneEditor() {
           ${group.fields.map(([key, label, unit]) => {
             const [min, max] = manualTuneLimits(key);
             const available = manualTuneFieldAvailable(key);
-            const isCustom = Object.prototype.hasOwnProperty.call(state.manualTuneOverrides, key);
+            const isCustom = available && Object.prototype.hasOwnProperty.call(state.manualTuneOverrides, key);
+            const isLinked = !isCustom && context.linkedKeys.includes(key);
             const value = isCustom ? state.manualTuneOverrides[key] : recommended[key];
             return `
-              <label class="manual-tune-field${isCustom ? " is-custom" : ""}${available ? "" : " is-unavailable"}">
+              <label class="manual-tune-field${isCustom ? " is-custom" : ""}${isLinked ? " is-linked" : ""}${available ? "" : " is-unavailable"}" data-manual-tune-field-key="${key}">
                 <span title="${label}">${label}</span>
                 <span class="manual-tune-input-wrap">
                   <input
@@ -7875,9 +8012,10 @@ function renderManualTuneEditor() {
                     value="${formatManualTuneValue(key, value)}"
                     ${available ? "" : "disabled"}
                   />
-                  ${unit ? `<b>${unit}</b>` : ""}
+                  <b>${unit}</b>
+                  <button class="manual-tune-unlock${isCustom ? "" : " is-hidden"}" type="button" data-manual-tune-unlock="${key}" aria-label="解除鎖定 ${label}" title="解除鎖定">×</button>
                 </span>
-                <small>建議 ${formatManualTuneValue(key, recommended[key])}</small>
+                <small data-manual-tune-hint="${key}">${manualTuneHint(key, context, recommended, baseRecommended, isCustom, isLinked)}</small>
               </label>
             `;
           }).join("")}
@@ -7888,17 +8026,25 @@ function renderManualTuneEditor() {
 
   groups.querySelectorAll("[data-manual-tune-key]").forEach((input) => {
     input.addEventListener("focus", () => input.select());
-    input.addEventListener("input", () => updateManualTuneInput(input, recommended));
+    input.addEventListener("input", () => updateManualTuneInput(input));
     input.addEventListener("change", () => {
-      updateManualTuneInput(input, recommended, true);
-      renderManualTuneEditor();
+      updateManualTuneInput(input, true);
     });
+  });
+  groups.querySelectorAll("[data-manual-tune-unlock]").forEach((button) => {
+    button.addEventListener("click", () => unlockManualTuneValue(button.dataset.manualTuneUnlock));
   });
 }
 
-function updateManualTuneInput(input, recommended, normalize = false) {
+function updateManualTuneInput(input, normalize = false) {
   const key = input.dataset.manualTuneKey;
   if (!key || !manualTuneFieldAvailable(key)) return;
+  const rawValue = input.value.trim();
+  if (!rawValue || rawValue === "-" || rawValue === "." || rawValue === "-.") {
+    if (normalize) delete state.manualTuneOverrides[key];
+    if (normalize) refreshManualTuneDerivedFields();
+    return;
+  }
   const parsed = Number(input.value);
   if (!Number.isFinite(parsed)) {
     if (normalize) delete state.manualTuneOverrides[key];
@@ -7907,20 +8053,51 @@ function updateManualTuneInput(input, recommended, normalize = false) {
   const [min, max] = manualTuneLimits(key);
   const value = clampNumber(parsed, min, max);
   const tolerance = manualTuneStep(key) / 2;
-  if (Math.abs(value - recommended[key]) < tolerance) delete state.manualTuneOverrides[key];
+  const unlockedRecommendation = manualTuneRecommendationForKey(key);
+  if (Math.abs(value - unlockedRecommendation) < tolerance) delete state.manualTuneOverrides[key];
   else state.manualTuneOverrides[key] = value;
-  input.closest(".manual-tune-field")?.classList.toggle("is-custom", Object.prototype.hasOwnProperty.call(state.manualTuneOverrides, key));
-  renderManualTuneStatus();
+  refreshManualTuneDerivedFields(normalize ? null : key);
   renderAppliedTuneStatus();
   scheduleDesktopDraftSave();
-  if (normalize) input.value = formatManualTuneValue(key, state.manualTuneOverrides[key] ?? recommended[key]);
 }
 
-function renderManualTuneStatus() {
+function refreshManualTuneDerivedFields(activeKey = null) {
+  const context = manualTuneRecalculationContext();
+  const recommended = gameTuneValues(context.tune);
+  const baseRecommended = gameTuneValues(context.baseTune);
+  const overrides = activeManualTuneOverrides();
+  document.querySelectorAll("[data-manual-tune-field-key]").forEach((field) => {
+    const key = field.dataset.manualTuneFieldKey;
+    const input = field.querySelector("[data-manual-tune-key]");
+    const hint = field.querySelector("[data-manual-tune-hint]");
+    const unlockButton = field.querySelector("[data-manual-tune-unlock]");
+    const isCustom = Object.prototype.hasOwnProperty.call(overrides, key);
+    const isLinked = !isCustom && context.linkedKeys.includes(key);
+    field.classList.toggle("is-custom", isCustom);
+    field.classList.toggle("is-linked", isLinked);
+    if (input && (!isCustom || key !== activeKey)) {
+      input.value = formatManualTuneValue(key, isCustom ? overrides[key] : recommended[key]);
+    }
+    if (hint) hint.textContent = manualTuneHint(key, context, recommended, baseRecommended, isCustom, isLinked);
+    unlockButton?.classList.toggle("is-hidden", !isCustom);
+  });
+  renderManualTuneStatus(context);
+}
+
+function unlockManualTuneValue(key) {
+  if (!key || !Object.prototype.hasOwnProperty.call(state.manualTuneOverrides, key)) return;
+  delete state.manualTuneOverrides[key];
+  refreshManualTuneDerivedFields();
+  renderAppliedTuneStatus();
+  scheduleDesktopDraftSave();
+}
+
+function renderManualTuneStatus(context = manualTuneRecalculationContext()) {
   const status = document.getElementById("manualTuneStatus");
   if (!status) return;
   const count = Object.keys(activeManualTuneOverrides()).length;
-  status.textContent = count ? `已自訂 ${count} 項，遙測將使用這組數值` : "目前使用工具建議值";
+  const linkedCount = context.linkedKeys.length;
+  status.textContent = count ? `已鎖定 ${count} 項 · 連動調整 ${linkedCount} 項` : "目前使用工具基準建議";
   status.classList.toggle("is-custom", count > 0);
 }
 
@@ -7931,17 +8108,18 @@ function resetManualTuneOverrides() {
   scheduleDesktopDraftSave();
 }
 
-function markCurrentTuneApplied() {
+function markCurrentTuneApplied(note = "") {
   const previousRevisionId = state.appliedTuneRevision?.revisionId ?? null;
   state.appliedTuneRevision = {
     schema: "fh6-tune-telemetry.applied-tune-revision.v1",
     revisionId: `tune-${Date.now()}`,
     parentRevisionId: previousRevisionId,
     confirmedAt: new Date().toISOString(),
+    note: sanitizedText(note, 100),
     ...effectiveTuneSnapshot(),
   };
   renderAppliedTuneStatus();
-  scheduleDesktopDraftSave();
+  return state.appliedTuneRevision;
 }
 
 function appliedTuneIsCurrent() {
@@ -7959,12 +8137,28 @@ function renderAppliedTuneStatus() {
   element.classList.toggle("is-current", current);
   element.classList.toggle("is-stale", Boolean(state.appliedTuneRevision) && !current);
   if (!state.appliedTuneRevision) {
-    element.textContent = "尚未確認實際套用值";
+    element.textContent = "尚未確認";
   } else if (current) {
-    element.textContent = `已套用版本 ${formatDateTimeShort(state.appliedTuneRevision.confirmedAt)}`;
+    element.textContent = `${revisionDisplayName(state.appliedTuneRevision.revisionId)} · 已確認`;
   } else {
-    element.textContent = "目前配置已變更，尚未重新套用";
+    element.textContent = `${revisionDisplayName(state.appliedTuneRevision.revisionId)} · 工作配置已變更`;
   }
+  renderWorkspaceTelemetryStatus();
+}
+
+function revisionDisplayName(revisionId, fallbackDate = null) {
+  const revision = desktopRuntime.revisions.find((item) => item.revisionId === revisionId);
+  if (revision?.label) return revision.label;
+  const dateLabel = formatDateTimeShort(fallbackDate ?? state.appliedTuneRevision?.confirmedAt);
+  return dateLabel ? `版本 ${dateLabel}` : "已確認版本";
+}
+
+function countTuneSnapshotDifferences(previous, current) {
+  if (!previous) return null;
+  const previousValues = { ...(previous.gameValues ?? {}), ...(previous.gearbox ?? {}) };
+  const currentValues = { ...(current.gameValues ?? {}), ...(current.gearbox ?? {}) };
+  const keys = new Set([...Object.keys(previousValues), ...Object.keys(currentValues)]);
+  return [...keys].filter((key) => JSON.stringify(previousValues[key]) !== JSON.stringify(currentValues[key])).length;
 }
 
 function formatDateTimeShort(value) {
@@ -8094,6 +8288,8 @@ function createSetupSavePayload() {
       schema: "fh6-tune-telemetry.manual-tune.v1",
       updatedAt: new Date().toISOString(),
       gameValues: { ...state.manualTuneOverrides },
+      linkedRecommendationKeys: [...manualTuneRecalculationContext().linkedKeys],
+      recalculationVersion: MANUAL_RECALCULATION_VERSION,
     },
     appliedTuneRevision: state.appliedTuneRevision ? JSON.parse(JSON.stringify(state.appliedTuneRevision)) : null,
     gearbox,
@@ -8324,11 +8520,16 @@ function sanitizedAppliedTuneRevision(value) {
     revisionId: sanitizedText(value.revisionId, 100) || `tune-${Date.now()}`,
     parentRevisionId: sanitizedText(value.parentRevisionId, 100) || null,
     confirmedAt: sanitizedText(value.confirmedAt, 80) || null,
+    note: sanitizedText(value.note, 100),
     calculationVersion: sanitizedText(value.calculationVersion, 40) || SETUP_SAVE_APP_VERSION,
     source: value.source === "manual" ? "manual" : "recommended",
     manualOverrideKeys: Array.isArray(value.manualOverrideKeys)
       ? value.manualOverrideKeys.map((key) => String(key)).filter((key) => TUNE_KEYS.includes(key))
       : [],
+    linkedRecommendationKeys: Array.isArray(value.linkedRecommendationKeys)
+      ? value.linkedRecommendationKeys.map((key) => String(key)).filter((key) => TUNE_KEYS.includes(key))
+      : [],
+    manualRecalculationVersion: sanitizedText(value.manualRecalculationVersion, 40) || null,
     values,
     gameValues: isPlainObject(value.gameValues)
       ? Object.fromEntries(Object.entries(value.gameValues).filter(([, number]) => Number.isFinite(Number(number))).map(([key, number]) => [key, Number(number)]))
@@ -8750,12 +8951,18 @@ const desktopRuntime = {
   saveTimer: null,
   activeProfileId: null,
   profiles: [],
+  revisions: [],
   vehicleContext: null,
+  telemetryProfileLink: null,
+  draftState: "saved",
+  lastSavedAt: null,
   switchingProfile: false,
 };
 
 function scheduleDesktopDraftSave() {
   if (!desktopRuntime.ready || !window.fh6Desktop) return;
+  desktopRuntime.draftState = "dirty";
+  renderWorkspaceDraftStatus();
   window.clearTimeout(desktopRuntime.saveTimer);
   desktopRuntime.saveTimer = window.setTimeout(() => {
     saveDesktopDraft().catch(() => {});
@@ -8766,14 +8973,60 @@ async function saveDesktopDraft() {
   if (!desktopRuntime.ready || !window.fh6Desktop) return null;
   window.clearTimeout(desktopRuntime.saveTimer);
   desktopRuntime.saveTimer = null;
-  const saved = await window.fh6Desktop.saveTuningDraft(createSetupSavePayload());
-  if (saved?.profile) {
-    desktopRuntime.activeProfileId = saved.profile.id;
-    const index = desktopRuntime.profiles.findIndex((profile) => profile.id === saved.profile.id);
-    if (index >= 0) desktopRuntime.profiles[index] = { ...desktopRuntime.profiles[index], ...saved.profile };
+  desktopRuntime.draftState = "saving";
+  renderWorkspaceDraftStatus();
+  try {
+    const saved = await window.fh6Desktop.saveTuningDraft(createSetupSavePayload());
+    if (saved?.profile) {
+      desktopRuntime.activeProfileId = saved.profile.id;
+      const index = desktopRuntime.profiles.findIndex((profile) => profile.id === saved.profile.id);
+      if (index >= 0) desktopRuntime.profiles[index] = { ...desktopRuntime.profiles[index], ...saved.profile };
+    }
+    desktopRuntime.draftState = "saved";
+    desktopRuntime.lastSavedAt = new Date().toISOString();
     renderVehicleProfileControls();
+    return saved;
+  } catch (error) {
+    desktopRuntime.draftState = "error";
+    renderWorkspaceDraftStatus();
+    throw error;
   }
-  return saved;
+}
+
+function renderWorkspaceDraftStatus() {
+  const element = document.getElementById("workspaceDraftStatus");
+  if (!element) return;
+  element.classList.remove("is-saving", "is-dirty", "is-error");
+  const labels = {
+    dirty: "有變更，等待儲存",
+    saving: "正在自動儲存",
+    saved: "已自動儲存",
+    error: "儲存失敗",
+  };
+  element.textContent = labels[desktopRuntime.draftState] ?? labels.saved;
+  if (desktopRuntime.draftState !== "saved") element.classList.add(`is-${desktopRuntime.draftState}`);
+}
+
+function renderWorkspaceTelemetryStatus() {
+  const element = document.getElementById("workspaceTelemetryStatus");
+  if (!element) return;
+  const link = desktopRuntime.telemetryProfileLink;
+  if (!link?.profileId) {
+    element.textContent = "未掛鉤";
+    element.title = "即時遙測不會帶入任何調校版本";
+    return;
+  }
+  const profile = desktopRuntime.profiles.find((item) => item.id === link.profileId);
+  const revision = desktopRuntime.revisions.find((item) => item.revisionId === link.revisionId);
+  const profileName = profile?.name ?? "已移除車輛";
+  const linkedContextRevision = desktopRuntime.vehicleContext?.linkedRevision;
+  const revisionName = revision?.label
+    ?? (linkedContextRevision?.savedAt ? `版本 ${formatDateTimeShort(linkedContextRevision.savedAt)}` : null)
+    ?? (link.revisionId ? "指定版本" : "舊制可變配置");
+  element.textContent = `${profileName} · ${revisionName}`;
+  element.title = link.revisionId
+    ? "後續賽事會保存這個不可變調校版本"
+    : "舊制掛鉤會讀取可變工作配置，建議重新指定版本";
 }
 
 function bindVehicleProfileControls() {
@@ -8781,19 +9034,41 @@ function bindVehicleProfileControls() {
   document.getElementById("newVehicleProfileButton")?.addEventListener("click", createVehicleProfile);
   document.getElementById("openVehicleProfileFolderButton")?.addEventListener("click", openActiveVehicleProfileFolder);
   document.getElementById("bindVehicleProfileButton")?.addEventListener("click", bindActiveProfileToVehicle);
+  document.getElementById("vehicleManagerButton")?.addEventListener("click", openVehicleManager);
+  document.getElementById("prepareTestButton")?.addEventListener("click", openPrepareTestDialog);
+  document.getElementById("versionHistoryList")?.addEventListener("click", handleVersionHistoryAction);
+  document.getElementById("confirmAppliedTuneButton")?.addEventListener("click", () => confirmPreparedTune(false));
+  document.getElementById("confirmAndOpenTelemetryButton")?.addEventListener("click", () => confirmPreparedTune(true));
 }
 
 async function refreshVehicleProfileState() {
   const desktopApi = window.fh6Desktop;
   if (!desktopApi?.listVehicleProfiles) return;
-  const [profileState, vehicleContext] = await Promise.all([
+  const [profileState, vehicleContext, telemetryProfileLink] = await Promise.all([
     desktopApi.listVehicleProfiles(),
     desktopApi.getVehicleContext?.() ?? Promise.resolve(null),
+    desktopApi.getTelemetryProfileLink?.() ?? Promise.resolve(null),
   ]);
   desktopRuntime.activeProfileId = profileState?.activeProfileId ?? null;
   desktopRuntime.profiles = profileState?.profiles ?? [];
   desktopRuntime.vehicleContext = vehicleContext ?? null;
+  desktopRuntime.telemetryProfileLink = telemetryProfileLink ?? null;
+  await refreshActiveProfileRevisions();
   renderVehicleProfileControls();
+}
+
+async function refreshActiveProfileRevisions() {
+  const profileId = desktopRuntime.activeProfileId;
+  if (!profileId || !window.fh6Desktop?.listProfileRevisions) {
+    desktopRuntime.revisions = [];
+    return;
+  }
+  try {
+    const result = await window.fh6Desktop.listProfileRevisions(profileId);
+    desktopRuntime.revisions = result?.revisions ?? [];
+  } catch {
+    desktopRuntime.revisions = [];
+  }
 }
 
 function renderVehicleProfileControls() {
@@ -8801,6 +9076,8 @@ function renderVehicleProfileControls() {
   const status = document.getElementById("vehicleProfileStatus");
   const bindButton = document.getElementById("bindVehicleProfileButton");
   const folderButton = document.getElementById("openVehicleProfileFolderButton");
+  const managerVehicleName = document.getElementById("managerVehicleName");
+  const prepareButton = document.getElementById("prepareTestButton");
   if (!select || !status || !bindButton || !folderButton) return;
 
   select.replaceChildren();
@@ -8810,7 +9087,7 @@ function renderVehicleProfileControls() {
   } else {
     for (const profile of desktopRuntime.profiles) {
       const revisionLabel = profile.revisionCount ? ` · ${profile.revisionCount} 個版本` : "";
-      select.append(new Option(`${profile.name}${revisionLabel}${profile.hasAppliedTune ? " · 已套用" : ""}`, profile.id));
+      select.append(new Option(`${profile.name}${revisionLabel}`, profile.id));
     }
     select.value = desktopRuntime.activeProfileId ?? desktopRuntime.profiles[0].id;
     select.disabled = desktopRuntime.switchingProfile;
@@ -8818,7 +9095,13 @@ function renderVehicleProfileControls() {
 
   const context = desktopRuntime.vehicleContext;
   const activeId = desktopRuntime.activeProfileId;
+  const activeProfile = desktopRuntime.profiles.find((profile) => profile.id === activeId) ?? null;
   folderButton.disabled = !activeId || desktopRuntime.switchingProfile;
+  if (managerVehicleName) managerVehicleName.textContent = activeProfile?.name ?? "尚未建立配置";
+  if (prepareButton) prepareButton.disabled = !activeId || desktopRuntime.switchingProfile;
+  renderWorkspaceDraftStatus();
+  renderAppliedTuneStatus();
+  renderVersionHistory();
   status.classList.remove("is-match", "is-warning", "is-error");
   if (!context?.observedVehicle) {
     status.textContent = "開始接收 FH6 Data Out 後可記錄車輛辨識特徵";
@@ -8847,6 +9130,159 @@ function renderVehicleProfileControls() {
     status.classList.add("is-warning");
   }
   bindButton.disabled = !activeId || desktopRuntime.switchingProfile;
+}
+
+function renderVersionHistory() {
+  const list = document.getElementById("versionHistoryList");
+  const count = document.getElementById("managerVersionCount");
+  if (!list || !count) return;
+  count.textContent = `${desktopRuntime.revisions.length} 個版本`;
+  if (!desktopRuntime.revisions.length) {
+    list.innerHTML = '<div class="version-history-empty">尚無已確認版本。完成工作配置後使用「準備試車」。</div>';
+    return;
+  }
+  const currentRevisionId = state.appliedTuneRevision?.revisionId ?? null;
+  const telemetryLink = desktopRuntime.telemetryProfileLink;
+  list.innerHTML = desktopRuntime.revisions.map((revision) => {
+    const isCurrent = revision.revisionId === currentRevisionId;
+    const isTelemetry = telemetryLink?.profileId === desktopRuntime.activeProfileId &&
+      telemetryLink?.revisionId === revision.revisionId;
+    const linkedCount = revision.linkedRecommendationCount ?? 0;
+    const note = revision.note || (revision.source === "manual"
+      ? `含 ${revision.manualOverrideCount} 項鎖定值${linkedCount ? `、${linkedCount} 項連動建議` : ""}`
+      : "使用工具建議值");
+    return `
+      <article class="version-history-item">
+        <div class="version-history-main">
+          <strong>${escapeHtml(revision.label)}</strong>
+          <small>${escapeHtml(formatDateTimeShort(revision.savedAt))}</small>
+          <div class="version-badges">
+            ${isCurrent ? '<span class="version-badge is-current">目前車上</span>' : ""}
+            ${isTelemetry ? '<span class="version-badge is-telemetry">遙測依據</span>' : ""}
+          </div>
+        </div>
+        <div class="version-history-note">
+          <span>${escapeHtml(note)}</span>
+          <small>${revision.source === "manual" ? "鎖定與連動配置" : "建議工作配置"}</small>
+        </div>
+        <div class="version-history-actions">
+          <button class="utility-button ghost" type="button" data-version-action="load" data-revision-id="${escapeHtml(revision.revisionId)}">載入為工作配置</button>
+          <button class="utility-button" type="button" data-version-action="telemetry" data-revision-id="${escapeHtml(revision.revisionId)}" ${isTelemetry ? "disabled" : ""}>設為遙測依據</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+async function openVehicleManager() {
+  await saveDesktopDraft();
+  await refreshVehicleProfileState();
+  document.getElementById("vehicleManagerDialog")?.showModal();
+}
+
+async function handleVersionHistoryAction(event) {
+  const button = event.target.closest("[data-version-action]");
+  if (!button || !desktopRuntime.activeProfileId) return;
+  const revisionId = button.dataset.revisionId;
+  if (!revisionId) return;
+  button.disabled = true;
+  try {
+    if (button.dataset.versionAction === "telemetry") {
+      desktopRuntime.telemetryProfileLink = await window.fh6Desktop.setTelemetryProfileLink({
+        profileId: desktopRuntime.activeProfileId,
+        revisionId,
+      });
+      desktopRuntime.vehicleContext = await window.fh6Desktop.getVehicleContext();
+      renderVehicleProfileControls();
+      return;
+    }
+    const revision = await window.fh6Desktop.getProfileRevision(desktopRuntime.activeProfileId, revisionId);
+    const installedRevision = state.appliedTuneRevision ? JSON.parse(JSON.stringify(state.appliedTuneRevision)) : null;
+    applySetupSavePayload(revision.snapshot);
+    state.appliedTuneRevision = installedRevision;
+    refreshAfterSetupLoad();
+    setView("result");
+    desktopRuntime.draftState = "dirty";
+    await saveDesktopDraft();
+    document.getElementById("vehicleManagerDialog")?.close();
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderPrepareTestDialog() {
+  const effective = effectiveTuneSnapshot();
+  const differenceCount = countTuneSnapshotDifferences(state.appliedTuneRevision, effective);
+  const overrideCount = effective.manualOverrideKeys?.length ?? 0;
+  const linkedCount = effective.linkedRecommendationKeys?.length ?? 0;
+  const createsNewRevision = differenceCount === null || differenceCount > 0;
+  const dialog = document.getElementById("prepareTestDialog");
+  const noteInput = document.getElementById("prepareTuneNote");
+  const confirmButton = document.getElementById("confirmAppliedTuneButton");
+  const telemetryButton = document.getElementById("confirmAndOpenTelemetryButton");
+  dialog.dataset.createsNewRevision = String(createsNewRevision);
+  document.getElementById("prepareVehicleName").textContent = normalizedVehicleName() || "未命名車輛";
+  document.getElementById("prepareWorkSummary").textContent = overrideCount
+    ? `${overrideCount} 項鎖定 + ${linkedCount} 項連動建議`
+    : "工具建議值";
+  document.getElementById("prepareInstalledSummary").textContent = state.appliedTuneRevision
+    ? revisionDisplayName(state.appliedTuneRevision.revisionId)
+    : "尚無車上版本";
+  document.getElementById("prepareDifferenceSummary").textContent = differenceCount === null
+    ? "首次確認"
+    : differenceCount ? `${differenceCount} 項不同` : `無變更，沿用 ${revisionDisplayName(state.appliedTuneRevision?.revisionId)}`;
+  noteInput.value = "";
+  noteInput.disabled = !createsNewRevision;
+  noteInput.placeholder = createsNewRevision
+    ? "例如：降低後差加速，改善二檔出彎打滑"
+    : "沒有數值變更，不建立重複版本";
+  confirmButton.textContent = createsNewRevision ? "確認已輸入 FH6" : "沿用目前版本";
+  telemetryButton.textContent = createsNewRevision ? "確認並前往即時遙測" : "沿用並前往即時遙測";
+  document.getElementById("prepareTelemetryLink").checked = true;
+}
+
+async function openPrepareTestDialog() {
+  if (!desktopRuntime.activeProfileId) return;
+  await saveDesktopDraft();
+  await refreshActiveProfileRevisions();
+  renderPrepareTestDialog();
+  document.getElementById("prepareTestDialog")?.showModal();
+}
+
+async function confirmPreparedTune(openTelemetry) {
+  if (!desktopRuntime.activeProfileId) return;
+  const confirmButton = document.getElementById("confirmAppliedTuneButton");
+  const telemetryButton = document.getElementById("confirmAndOpenTelemetryButton");
+  confirmButton.disabled = true;
+  telemetryButton.disabled = true;
+  try {
+    const createsNewRevision = document.getElementById("prepareTestDialog").dataset.createsNewRevision === "true";
+    const revision = createsNewRevision
+      ? markCurrentTuneApplied(document.getElementById("prepareTuneNote").value)
+      : state.appliedTuneRevision;
+    if (createsNewRevision) {
+      await saveDesktopDraft();
+      await refreshVehicleProfileState();
+    }
+    if (!revision?.revisionId) throw new Error("目前沒有可供試車的已確認版本");
+    if (document.getElementById("prepareTelemetryLink").checked) {
+      desktopRuntime.telemetryProfileLink = await window.fh6Desktop.setTelemetryProfileLink({
+        profileId: desktopRuntime.activeProfileId,
+        revisionId: revision.revisionId,
+      });
+      desktopRuntime.vehicleContext = await window.fh6Desktop.getVehicleContext();
+    }
+    renderVehicleProfileControls();
+    document.getElementById("prepareTestDialog")?.close();
+    if (openTelemetry) await window.fh6Desktop.navigate("telemetry-live");
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    confirmButton.disabled = false;
+    telemetryButton.disabled = false;
+  }
 }
 
 async function handleVehicleProfileChange(event) {
@@ -8905,10 +9341,17 @@ async function openActiveVehicleProfileFolder() {
 }
 
 function bindDesktopDraftEvents() {
-  document.addEventListener("input", scheduleDesktopDraftSave);
-  document.addEventListener("change", scheduleDesktopDraftSave);
+  document.addEventListener("input", (event) => {
+    if (!event.target.closest(".workflow-dialog")) scheduleDesktopDraftSave();
+  });
+  document.addEventListener("change", (event) => {
+    if (!event.target.closest(".workflow-dialog")) scheduleDesktopDraftSave();
+  });
   document.addEventListener("click", (event) => {
-    if (event.target.closest("button")) scheduleDesktopDraftSave();
+    const button = event.target.closest("button");
+    if (button && !button.closest(".workflow-dialog") && !["vehicleManagerButton", "prepareTestButton"].includes(button.id)) {
+      scheduleDesktopDraftSave();
+    }
   });
 }
 
@@ -8934,11 +9377,15 @@ async function initDesktopIntegration() {
   });
   desktopApi.onVehicleContextChange?.((context) => {
     desktopRuntime.vehicleContext = context;
+    if (Object.hasOwn(context ?? {}, "telemetryProfileLink")) {
+      desktopRuntime.telemetryProfileLink = context.telemetryProfileLink;
+    }
     renderVehicleProfileControls();
   });
-  desktopApi.onVehicleProfilesChange?.((profileState) => {
+  desktopApi.onVehicleProfilesChange?.(async (profileState) => {
     desktopRuntime.activeProfileId = profileState?.activeProfileId ?? desktopRuntime.activeProfileId;
     desktopRuntime.profiles = profileState?.profiles ?? desktopRuntime.profiles;
+    await refreshActiveProfileRevisions();
     renderVehicleProfileControls();
   });
   desktopApi.onControlDeviceChange?.((controlDevice) => applyGlobalControlDevice(controlDevice));
@@ -9012,9 +9459,7 @@ function init() {
 
   document.getElementById("startTestButton").addEventListener("click", () => openSymptomPage("linked"));
 
-  document.getElementById("markAppliedTuneButton").addEventListener("click", markCurrentTuneApplied);
   document.getElementById("resetManualTuneButton").addEventListener("click", resetManualTuneOverrides);
-  document.getElementById("markManualTuneAppliedButton").addEventListener("click", markCurrentTuneApplied);
 
   document.getElementById("solutionButton").addEventListener("click", () => openSymptomPage("standalone"));
 

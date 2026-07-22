@@ -35,26 +35,30 @@ function registerTelemetryIpc({ ipcMain, sessionRoot, telemetryService, shell, v
     const directory = await telemetryService.resolveSessionDirectory(sessionId);
     return shell.openPath(directory);
   });
-  ipcMain.handle("telemetry:link-session-profile", async (_event, sessionId, profileId) => {
+  ipcMain.handle("telemetry:link-session-profile", async (_event, sessionId, linkRequest) => {
+    const { profileId, revisionId } = normalizeLinkRequest(linkRequest);
     const profile = await vehicleProfileStore.getProfile(profileId);
     if (!profile) throw new Error("找不到指定的車輛配置");
+    const revision = revisionId ? await vehicleProfileStore.getRevision(profileId, revisionId) : null;
     const session = await telemetryService.loadSession(sessionId);
     const linkedAt = new Date().toISOString();
     const vehicleContext = {
       ...(session.metadata?.vehicleContext ?? {}),
       linkStatus: "post-race-manual",
       linkedAt,
-      linkedProfile: profileReference(profile),
+      linkedProfile: profileReference(profile, revision),
+      linkedRevision: revision ? revisionReference(revision) : null,
       linkOrigin: "post-race"
     };
     const tuningContext = createTuningSessionMetadata({
-      savedAt: profile.updatedAt,
-      payload: profile.draft
+      savedAt: revision?.savedAt ?? profile.updatedAt,
+      payload: revision?.snapshot ?? profile.draft
     }).tuningContext;
     if (tuningContext) {
       tuningContext.linkOrigin = "post-race";
       tuningContext.linkedAt = linkedAt;
       tuningContext.appliedAtCapture = false;
+      tuningContext.linkedRevisionId = revision?.revisionId ?? null;
     }
     return telemetryService.updateSessionVehicleLink(sessionId, { vehicleContext, tuningContext });
   });
@@ -88,12 +92,14 @@ function registerDesktopIpc({
     return savedControlDevice;
   });
   ipcMain.handle("app:get-telemetry-profile-link", async () => preferencesStore.getTelemetryProfileLink());
-  ipcMain.handle("app:set-telemetry-profile-link", async (_event, profileId) => {
+  ipcMain.handle("app:set-telemetry-profile-link", async (_event, linkRequest) => {
+    const { profileId, revisionId } = normalizeLinkRequest(linkRequest);
     if (profileId) {
       const profile = await vehicleProfileStore.getProfile(profileId);
       if (!profile) throw new Error("找不到指定的車輛配置");
+      if (revisionId) await vehicleProfileStore.getRevision(profileId, revisionId);
     }
-    const link = await preferencesStore.setTelemetryProfileLink(profileId || null);
+    const link = await preferencesStore.setTelemetryProfileLink(profileId ? { profileId, revisionId } : null);
     await onTelemetryProfileLinkChange?.(link);
     return link;
   });
@@ -112,6 +118,12 @@ function registerDesktopIpc({
     return { ...saved, profile: profileReference(profile) };
   });
   ipcMain.handle("app:list-vehicle-profiles", async () => vehicleProfileStore.list());
+  ipcMain.handle("app:list-profile-revisions", async (_event, profileId) =>
+    vehicleProfileStore.listRevisions(profileId)
+  );
+  ipcMain.handle("app:get-profile-revision", async (_event, profileId, revisionId) =>
+    vehicleProfileStore.getRevision(profileId, revisionId)
+  );
   ipcMain.handle("app:create-vehicle-profile", async (_event, payload) => {
     const profile = await vehicleProfileStore.create(payload);
     await tuningDraftStore.save(profile.draft);
@@ -142,13 +154,35 @@ function registerDesktopIpc({
   });
 }
 
-function profileReference(profile) {
+function profileReference(profile, revision = null) {
+  const appliedRevision = profile.draft?.appliedTuneRevision;
   return {
     id: profile.id,
     name: profile.name,
     updatedAt: profile.updatedAt,
-    hasAppliedTune: Boolean(profile.draft?.appliedTuneRevision?.revisionId),
-    revisionCount: profile.revisionCount ?? 0
+    hasAppliedTune: Boolean(appliedRevision?.revisionId),
+    appliedRevisionId: appliedRevision?.revisionId ?? null,
+    appliedRevisionConfirmedAt: appliedRevision?.confirmedAt ?? null,
+    revisionCount: profile.revisionCount ?? 0,
+    linkedRevisionId: revision?.revisionId ?? null,
+    linkedRevisionSavedAt: revision?.savedAt ?? null
+  };
+}
+
+function revisionReference(revision) {
+  return {
+    revisionId: revision.revisionId,
+    savedAt: revision.savedAt ?? null,
+    note: revision.snapshot?.appliedTuneRevision?.note ?? ""
+  };
+}
+
+function normalizeLinkRequest(value) {
+  if (!value) return { profileId: null, revisionId: null };
+  if (typeof value === "string") return { profileId: value, revisionId: null };
+  return {
+    profileId: typeof value.profileId === "string" ? value.profileId : null,
+    revisionId: typeof value.revisionId === "string" && value.revisionId.trim() ? value.revisionId : null
   };
 }
 

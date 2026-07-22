@@ -25,10 +25,43 @@ app.whenReady().then(async () => {
   let requestedPage = null;
   let savedDraft = null;
   let vehicleProfiles = [];
+  const profileRevisions = new Map();
   let activeProfileId = null;
   let sharedTheme = "light";
   let sharedControlDevice = "wheel";
   let telemetryProfileLink = null;
+  function rememberRevision(profile, payload) {
+    const applied = payload?.appliedTuneRevision;
+    if (!profile || !applied?.revisionId) return;
+    const revisions = profileRevisions.get(profile.id) ?? [];
+    if (!revisions.some((revision) => revision.revisionId === applied.revisionId)) {
+      revisions.unshift({
+        schema: "fh6-tune-telemetry.tune-revision.v1",
+        profileId: profile.id,
+        revisionId: applied.revisionId,
+        savedAt: applied.confirmedAt ?? new Date().toISOString(),
+        snapshot: structuredClone(payload)
+      });
+      profileRevisions.set(profile.id, revisions);
+    }
+    profile.revisionCount = revisions.length;
+    profile.appliedRevisionId = applied.revisionId;
+  }
+  function revisionList(profileId) {
+    const revisions = profileRevisions.get(profileId) ?? [];
+    return {
+      profileId,
+      revisions: revisions.map((revision, index) => ({
+        revisionId: revision.revisionId,
+        ordinal: revisions.length - index,
+        label: `版本 ${revisions.length - index}`,
+        savedAt: revision.savedAt,
+        note: revision.snapshot.appliedTuneRevision?.note ?? "",
+        source: revision.snapshot.appliedTuneRevision?.source ?? "recommended",
+        manualOverrideCount: revision.snapshot.appliedTuneRevision?.manualOverrideKeys?.length ?? 0
+      }))
+    };
+  }
   ipcMain.handle("telemetry:list-sessions", () => []);
   ipcMain.handle("telemetry:get-state", () => ({
     listener: { listening: false, connectionState: "idle" },
@@ -63,13 +96,20 @@ app.whenReady().then(async () => {
       profile.name = payload.vehicle?.vehicleName || profile.name;
       profile.hasAppliedTune = Boolean(payload.appliedTuneRevision?.revisionId);
     }
+    rememberRevision(profile, payload);
     return { savedAt: new Date().toISOString(), profile };
   });
   ipcMain.handle("app:list-vehicle-profiles", () => ({ activeProfileId, profiles: vehicleProfiles }));
+  ipcMain.handle("app:list-profile-revisions", (_event, profileId) => revisionList(profileId));
+  ipcMain.handle("app:get-profile-revision", (_event, profileId, revisionId) =>
+    profileRevisions.get(profileId)?.find((revision) => revision.revisionId === revisionId) ?? null
+  );
   ipcMain.handle("app:get-vehicle-context", () => mockVehicleContext());
   ipcMain.handle("app:get-telemetry-profile-link", () => telemetryProfileLink);
-  ipcMain.handle("app:set-telemetry-profile-link", (event, profileId) => {
-    telemetryProfileLink = profileId ? { profileId, linkedAt: new Date().toISOString() } : null;
+  ipcMain.handle("app:set-telemetry-profile-link", (event, request) => {
+    telemetryProfileLink = request?.profileId
+      ? { profileId: request.profileId, revisionId: request.revisionId ?? null, linkedAt: new Date().toISOString() }
+      : null;
     event.sender.send("app:vehicle-context-changed", mockVehicleContext());
     return telemetryProfileLink;
   });
@@ -91,7 +131,8 @@ app.whenReady().then(async () => {
     const profile = vehicleProfiles.find((item) => item.id === telemetryProfileLink?.profileId);
     return {
       linkStatus: profile ? "manual-unverified" : "detached",
-      linkedProfile: profile ? { id: profile.id, name: profile.name } : null,
+      linkedProfile: profile ? { id: profile.id, name: profile.name, linkedRevisionId: telemetryProfileLink?.revisionId } : null,
+      linkedRevision: telemetryProfileLink?.revisionId ? { revisionId: telemetryProfileLink.revisionId } : null,
       telemetryProfileLink
     };
   }
@@ -146,10 +187,16 @@ app.whenReady().then(async () => {
   assert.equal(initialTelemetryTheme.panel, "#ffffff", "telemetry light palette does not match the tuning tool");
   assert.equal(initialTelemetryTheme.managementControls, 6, "telemetry review management controls are incomplete");
   const telemetryLinkUi = await view.webContents.executeJavaScript(`(async () => {
-    await desktopApi.createVehicleProfile({ name: 'Manual Test Car', draft: { vehicle: { vehicleName: 'Manual Test Car' } } });
+    const confirmedAt = new Date().toISOString();
+    const draft = {
+      vehicle: { vehicleName: 'Manual Test Car' },
+      appliedTuneRevision: { revisionId: 'tune-test', confirmedAt, source: 'recommended', gameValues: {}, gearbox: {} }
+    };
+    await desktopApi.createVehicleProfile({ name: 'Manual Test Car', draft });
+    await desktopApi.saveTuningDraft(draft);
     await refreshVehicleProfiles();
     const select = document.querySelector('#telemetryProfileSelect');
-    select.value = 'profile-1';
+    select.value = 'profile-1::tune-test';
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await attachTelemetryProfile();
     const attached = {
@@ -164,12 +211,13 @@ app.whenReady().then(async () => {
       persistedLink: await desktopApi.getTelemetryProfileLink()
     };
   })()`);
-  assert.equal(telemetryLinkUi.attached.selected, "profile-1");
+  assert.equal(telemetryLinkUi.attached.selected, "profile-1::tune-test");
   assert.match(telemetryLinkUi.attached.status, /已掛鉤.*Manual Test Car/);
   assert.equal(telemetryLinkUi.attached.detachEnabled, true);
   assert.match(telemetryLinkUi.detachedStatus, /未掛鉤/);
   assert.equal(telemetryLinkUi.persistedLink, null);
   vehicleProfiles = [];
+  profileRevisions.clear();
   activeProfileId = null;
   savedDraft = null;
   telemetryProfileLink = null;
@@ -442,8 +490,69 @@ app.whenReady().then(async () => {
     "global wheel profile was not restored"
   );
   assert.equal(savedDraft?.config?.controlDevice, undefined, "control device was still stored in the vehicle profile");
-  await view.webContents.executeJavaScript("document.querySelector('#markAppliedTuneButton').click()");
+  await emulateViewport(view, 720, 640, requestedScale);
+  await view.webContents.executeJavaScript("document.querySelector('#prepareTestButton').click()");
+  await waitFor(
+    async () => view.webContents.executeJavaScript("document.querySelector('#prepareTestDialog').open"),
+    "prepare test dialog did not open"
+  );
+  const prepareDialogLayout = await view.webContents.executeJavaScript(`(() => {
+    const dialog = document.querySelector('#prepareTestDialog');
+    const bounds = dialog.getBoundingClientRect();
+    return { left: bounds.left, right: bounds.right, width: bounds.width, scrollWidth: dialog.scrollWidth };
+  })()`);
+  assert.equal(prepareDialogLayout.left >= -1 && prepareDialogLayout.right <= 721, true, "prepare test dialog exceeds compact viewport");
+  assert.equal(prepareDialogLayout.scrollWidth <= prepareDialogLayout.width + 1, true, "prepare test dialog has horizontal overflow");
+  await view.webContents.executeJavaScript("document.querySelector('#confirmAppliedTuneButton').click()");
   await waitFor(() => Boolean(savedDraft?.appliedTuneRevision?.revisionId), "applied tune revision was not saved");
+  await waitFor(
+    async () => view.webContents.executeJavaScript("!document.querySelector('#prepareTestDialog').open"),
+    "prepare test dialog did not close after confirmation"
+  );
+  await view.webContents.executeJavaScript("document.querySelector('#vehicleManagerButton').click()");
+  await waitFor(
+    async () => view.webContents.executeJavaScript("document.querySelector('#vehicleManagerDialog').open"),
+    "vehicle manager did not open"
+  );
+  const vehicleManagerLayout = await view.webContents.executeJavaScript(`(() => {
+    const dialog = document.querySelector('#vehicleManagerDialog');
+    const bounds = dialog.getBoundingClientRect();
+    return {
+      left: bounds.left,
+      right: bounds.right,
+      width: bounds.width,
+      scrollWidth: dialog.scrollWidth,
+      versionCount: document.querySelectorAll('.version-history-item').length,
+      currentBadge: document.querySelectorAll('.version-badge.is-current').length,
+      telemetryBadge: document.querySelectorAll('.version-badge.is-telemetry').length
+    };
+  })()`);
+  assert.equal(vehicleManagerLayout.left >= -1 && vehicleManagerLayout.right <= 721, true, "vehicle manager exceeds compact viewport");
+  assert.equal(vehicleManagerLayout.scrollWidth <= vehicleManagerLayout.width + 1, true, "vehicle manager has horizontal overflow");
+  assert.equal(vehicleManagerLayout.versionCount, 1, "confirmed tune version is missing from vehicle manager");
+  assert.equal(vehicleManagerLayout.currentBadge, 1, "vehicle manager does not identify the installed version");
+  assert.equal(vehicleManagerLayout.telemetryBadge, 1, "vehicle manager does not identify the telemetry version");
+  await view.webContents.executeJavaScript("document.querySelector('#vehicleManagerDialog').close()");
+  const revisionCountBeforeReuse = profileRevisions.get("profile-1")?.length ?? 0;
+  await view.webContents.executeJavaScript("document.querySelector('#prepareTestButton').click()");
+  await waitFor(
+    async () => view.webContents.executeJavaScript("document.querySelector('#prepareTestDialog').open"),
+    "reuse prepare test dialog did not open"
+  );
+  const reuseState = await view.webContents.executeJavaScript(`({
+    difference: document.querySelector('#prepareDifferenceSummary').textContent,
+    noteDisabled: document.querySelector('#prepareTuneNote').disabled,
+    confirmLabel: document.querySelector('#confirmAppliedTuneButton').textContent
+  })`);
+  assert.match(reuseState.difference, /無變更，沿用/);
+  assert.equal(reuseState.noteDisabled, true, "unchanged tune still allows a duplicate version note");
+  assert.equal(reuseState.confirmLabel, "沿用目前版本");
+  await view.webContents.executeJavaScript("document.querySelector('#confirmAppliedTuneButton').click()");
+  await waitFor(
+    async () => view.webContents.executeJavaScript("!document.querySelector('#prepareTestDialog').open"),
+    "reuse prepare test dialog did not close"
+  );
+  assert.equal(profileRevisions.get("profile-1")?.length ?? 0, revisionCountBeforeReuse, "unchanged tune created a duplicate version");
   assert.equal(Number.isFinite(savedDraft?.recommendedTune?.values?.finalDrive), true, "recommended tune snapshot is missing");
   assert.equal(Number.isFinite(savedDraft?.appliedTuneRevision?.values?.finalDrive), true, "applied tune snapshot is missing");
   assert.equal(Number.isFinite(savedDraft?.appliedTuneRevision?.gameValues?.arbFront), true, "game-facing tune values are missing");
@@ -471,6 +580,10 @@ app.whenReady().then(async () => {
     assert.equal(manualLayout.panelRight <= manualLayout.viewportWidth + 1, true, `${width}x${height} manual tune panel exceeds viewport`);
     assert.equal(manualLayout.maxFieldRight <= manualLayout.viewportWidth + 1, true, `${width}x${height} manual tune fields exceed viewport`);
   }
+  const manualRecommendationBefore = await view.webContents.executeJavaScript(`(() => ({
+    arbRear: document.querySelector('[data-manual-tune-key="arbRear"]').value,
+    springFront: document.querySelector('[data-manual-tune-key="springFront"]').value
+  }))()`);
   await view.webContents.executeJavaScript(`(() => {
     const input = document.querySelector('[data-manual-tune-key="arbFront"]');
     input.value = '42.5';
@@ -478,11 +591,35 @@ app.whenReady().then(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await waitFor(() => savedDraft?.manualTune?.gameValues?.arbFront === 42.5, "manual tune value was not saved");
-  await view.webContents.executeJavaScript("document.querySelector('#markManualTuneAppliedButton').click()");
+  const manualRecalculationState = await view.webContents.executeJavaScript(`(() => ({
+    lockedCount: document.querySelectorAll('.manual-tune-field.is-custom').length,
+    linkedCount: document.querySelectorAll('.manual-tune-field.is-linked').length,
+    arbRear: document.querySelector('[data-manual-tune-key="arbRear"]').value,
+    springFront: document.querySelector('[data-manual-tune-key="springFront"]').value,
+    linkedHint: document.querySelector('[data-manual-tune-hint="arbRear"]').textContent,
+    status: document.querySelector('#manualTuneStatus').textContent,
+    unlockVisible: getComputedStyle(document.querySelector('[data-manual-tune-unlock="arbFront"]')).visibility
+  }))()`);
+  assert.equal(manualRecalculationState.lockedCount, 1, "manual input was not treated as a locked value");
+  assert.equal(manualRecalculationState.linkedCount > 0, true, "manual input did not produce linked recommendations");
+  assert.notEqual(manualRecalculationState.arbRear, manualRecommendationBefore.arbRear, "rear anti-roll recommendation did not react to the locked front value");
+  assert.notEqual(manualRecalculationState.springFront, manualRecommendationBefore.springFront, "front spring recommendation did not react to the locked anti-roll value");
+  assert.match(manualRecalculationState.linkedHint, /連動建議.*前防傾桿/);
+  assert.match(manualRecalculationState.status, /已鎖定 1 項.*連動調整/);
+  assert.equal(manualRecalculationState.unlockVisible, "visible", "locked value cannot be unlocked from the editor");
+  assert.equal(savedDraft?.manualTune?.recalculationVersion, "linked-v1", "manual recalculation version was not saved");
+  assert.equal(savedDraft?.manualTune?.linkedRecommendationKeys?.includes("arbRear"), true, "linked recommendation keys were not saved");
+  await view.webContents.executeJavaScript("document.querySelector('#prepareTestButton').click()");
+  await waitFor(
+    async () => view.webContents.executeJavaScript("document.querySelector('#prepareTestDialog').open"),
+    "manual prepare test dialog did not open"
+  );
+  await view.webContents.executeJavaScript("document.querySelector('#confirmAppliedTuneButton').click()");
   await waitFor(
     () => savedDraft?.appliedTuneRevision?.source === "manual" && savedDraft?.appliedTuneRevision?.gameValues?.arbFront === 42.5,
     "manual tune was not captured as the applied telemetry revision"
   );
+  assert.equal(savedDraft?.appliedTuneRevision?.linkedRecommendationKeys?.includes("arbRear"), true, "applied revision omitted linked recommendations");
   await view.webContents.executeJavaScript("document.querySelector('#backToResultButton').click()");
   const manualBaseCard = await view.webContents.executeJavaScript(`(() => {
     const cards = [...document.querySelectorAll('.setting-card.is-manual')];

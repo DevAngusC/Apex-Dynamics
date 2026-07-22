@@ -25,6 +25,7 @@ app.whenReady().then(async () => {
   let controlDevice = "wheel";
   let savedDraft = null;
   let vehicleProfiles = [];
+  const profileRevisions = new Map();
   let activeProfileId = null;
   let telemetryProfileLink = null;
 
@@ -48,7 +49,8 @@ app.whenReady().then(async () => {
     const profile = vehicleProfiles.find((item) => item.id === telemetryProfileLink?.profileId);
     return {
       linkStatus: profile ? "manual-unverified" : "detached",
-      linkedProfile: profile ? { id: profile.id, name: profile.name } : null,
+      linkedProfile: profile ? { id: profile.id, name: profile.name, linkedRevisionId: telemetryProfileLink?.revisionId } : null,
+      linkedRevision: telemetryProfileLink?.revisionId ? { revisionId: telemetryProfileLink.revisionId } : null,
       telemetryProfileLink
     };
   };
@@ -94,13 +96,53 @@ app.whenReady().then(async () => {
       activeProfileId = "profile-1";
       vehicleProfiles = [{ id: activeProfileId, name: payload.vehicle?.vehicleName || "目前車輛", draft: payload, hasAppliedTune: false }];
     }
+    const profile = vehicleProfiles.find((item) => item.id === activeProfileId);
+    if (profile) {
+      profile.draft = payload;
+      profile.name = payload.vehicle?.vehicleName || profile.name;
+      const applied = payload.appliedTuneRevision;
+      if (applied?.revisionId) {
+        const revisions = profileRevisions.get(profile.id) ?? [];
+        if (!revisions.some((revision) => revision.revisionId === applied.revisionId)) {
+          revisions.unshift({
+            profileId: profile.id,
+            revisionId: applied.revisionId,
+            savedAt: applied.confirmedAt ?? new Date().toISOString(),
+            snapshot: structuredClone(payload)
+          });
+          profileRevisions.set(profile.id, revisions);
+        }
+        profile.hasAppliedTune = true;
+        profile.revisionCount = revisions.length;
+      }
+    }
     return { savedAt: new Date().toISOString(), profile: vehicleProfiles.find((profile) => profile.id === activeProfileId) };
   });
   ipcMain.handle("app:list-vehicle-profiles", () => ({ activeProfileId, profiles: vehicleProfiles }));
+  ipcMain.handle("app:list-profile-revisions", (_event, profileId) => {
+    const revisions = profileRevisions.get(profileId) ?? [];
+    return {
+      profileId,
+      revisions: revisions.map((revision, index) => ({
+        revisionId: revision.revisionId,
+        ordinal: revisions.length - index,
+        label: `版本 ${revisions.length - index}`,
+        savedAt: revision.savedAt,
+        note: revision.snapshot.appliedTuneRevision?.note ?? "",
+        source: revision.snapshot.appliedTuneRevision?.source ?? "recommended",
+        manualOverrideCount: revision.snapshot.appliedTuneRevision?.manualOverrideKeys?.length ?? 0
+      }))
+    };
+  });
+  ipcMain.handle("app:get-profile-revision", (_event, profileId, revisionId) =>
+    profileRevisions.get(profileId)?.find((revision) => revision.revisionId === revisionId) ?? null
+  );
   ipcMain.handle("app:get-vehicle-context", () => vehicleContext());
   ipcMain.handle("app:get-telemetry-profile-link", () => telemetryProfileLink);
-  ipcMain.handle("app:set-telemetry-profile-link", (_event, profileId) => {
-    telemetryProfileLink = profileId ? { profileId, linkedAt: new Date().toISOString() } : null;
+  ipcMain.handle("app:set-telemetry-profile-link", (_event, request) => {
+    telemetryProfileLink = request?.profileId
+      ? { profileId: request.profileId, revisionId: request.revisionId ?? null, linkedAt: new Date().toISOString() }
+      : null;
     broadcastVehicleContext();
     return telemetryProfileLink;
   });

@@ -25,8 +25,13 @@ test("persists a shared desktop theme", async () => {
   assert.equal(await store.getTelemetryProfileLink(), null);
   const link = await store.setTelemetryProfileLink("profile-a");
   assert.equal(link.profileId, "profile-a");
+  assert.equal(link.revisionId, null);
   assert.equal(typeof link.linkedAt, "string");
   assert.equal((await store.getTelemetryProfileLink()).profileId, "profile-a");
+  const revisionLink = await store.setTelemetryProfileLink({ profileId: "profile-a", revisionId: "tune-123" });
+  assert.equal(revisionLink.profileId, "profile-a");
+  assert.equal(revisionLink.revisionId, "tune-123");
+  assert.equal((await store.getTelemetryProfileLink()).revisionId, "tune-123");
   assert.equal(await store.setTelemetryProfileLink(null), null);
   assert.equal(await store.getTelemetryProfileLink(), null);
   assert.equal(await store.getTheme(), "light");
