@@ -69,9 +69,11 @@ function registerDesktopIpc({
   navigate,
   onControlDeviceChange,
   onThemeChange,
+  onUiSettingsChange,
   onTelemetryProfileLinkChange,
   onVehicleProfilesChange,
   preferencesStore,
+  openUiSettings,
   setShellHeight,
   shell,
   tuningDraftStore,
@@ -85,6 +87,13 @@ function registerDesktopIpc({
     onThemeChange(savedTheme);
     return savedTheme;
   });
+  ipcMain.handle("app:get-ui-settings", async () => preferencesStore.getUiSettings());
+  ipcMain.handle("app:set-ui-settings", async (_event, settings) => {
+    const savedSettings = await preferencesStore.setUiSettings(settings);
+    onUiSettingsChange?.(savedSettings);
+    return savedSettings;
+  });
+  ipcMain.handle("app:open-ui-settings", async () => openUiSettings?.());
   ipcMain.handle("app:get-control-device", async () => preferencesStore.getControlDevice());
   ipcMain.handle("app:set-control-device", async (_event, controlDevice) => {
     const savedControlDevice = await preferencesStore.setControlDevice(controlDevice);

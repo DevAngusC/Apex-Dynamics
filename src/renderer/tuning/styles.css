@@ -182,7 +182,7 @@ button {
 .workspace-state-grid {
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -221,6 +221,14 @@ button {
 
 .workspace-state-item > strong.is-error {
   color: var(--danger);
+}
+
+.workspace-state-item > strong.is-match {
+  color: var(--green);
+}
+
+.workspace-state-item > strong.is-warning {
+  color: var(--orange);
 }
 
 .workspace-state-item > .applied-tune-status {
@@ -454,6 +462,57 @@ body.embedded-desktop .topbar .eyebrow {
   gap: 8px;
 }
 
+.prepare-workflow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.prepare-workflow-step {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.prepare-workflow-step > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--field-bg);
+  font-size: 0.72rem;
+  font-weight: 950;
+}
+
+.prepare-workflow-step > strong {
+  min-width: 0;
+  font-size: 0.74rem;
+  line-height: 1.25;
+}
+
+.prepare-workflow-step.is-complete {
+  border-color: color-mix(in srgb, var(--green) 48%, var(--line));
+  color: var(--green);
+}
+
+.prepare-workflow-step.is-current {
+  border-color: color-mix(in srgb, var(--cyan) 55%, var(--line));
+  color: var(--cyan-text);
+}
+
+.prepare-workflow-step.is-warning {
+  border-color: color-mix(in srgb, var(--orange) 52%, var(--line));
+  color: var(--orange);
+}
+
 .prepare-summary-grid > div {
   min-width: 0;
   display: grid;
@@ -467,6 +526,18 @@ body.embedded-desktop .topbar .eyebrow {
 .prepare-summary-grid strong {
   overflow-wrap: anywhere;
   font-size: 0.85rem;
+}
+
+.prepare-summary-grid strong[data-tone="match"] {
+  color: var(--green);
+}
+
+.prepare-summary-grid strong[data-tone="warning"] {
+  color: var(--orange);
+}
+
+.prepare-summary-grid strong[data-tone="error"] {
+  color: var(--danger);
 }
 
 .prepare-note-field {
@@ -1214,7 +1285,7 @@ h3 {
 .manual-tune-panel {
   display: grid;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-top: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 12px;
@@ -2711,6 +2782,173 @@ h3 {
   white-space: nowrap;
 }
 
+body[data-help-mode="hidden"] .config-intro > p,
+body[data-help-mode="hidden"] .spec-note:not(#rearWeightOutput),
+body[data-help-mode="hidden"] .recommendation-hint,
+body[data-help-mode="hidden"] .availability-heading p,
+body[data-help-mode="hidden"] .manual-tune-header p:last-child,
+body[data-help-mode="hidden"] .workflow-dialog-header p:last-child,
+body[data-help-mode="hidden"] .version-history-section .section-heading-row p,
+body[data-help-mode="hidden"] .prepare-link-toggle small {
+  display: none;
+}
+
+body[data-help-mode="hover"] .config-intro,
+body[data-help-mode="hover"] .choice-panel,
+body[data-help-mode="hover"] .gear-field,
+body[data-help-mode="hover"] .config-control,
+body[data-help-mode="hover"] .availability-heading > div,
+body[data-help-mode="hover"] .manual-tune-header > div:first-child,
+body[data-help-mode="hover"] .workflow-dialog-header > div,
+body[data-help-mode="hover"] .version-history-section .section-heading-row > div,
+body[data-help-mode="hover"] .prepare-link-toggle > span {
+  position: relative;
+}
+
+body[data-help-mode="hover"] .config-intro > p,
+body[data-help-mode="hover"] .choice-panel > .spec-note:not(#rearWeightOutput),
+body[data-help-mode="hover"] .gear-field > .spec-note,
+body[data-help-mode="hover"] .config-control > .recommendation-hint,
+body[data-help-mode="hover"] .availability-heading p,
+body[data-help-mode="hover"] .manual-tune-header p:last-child,
+body[data-help-mode="hover"] .workflow-dialog-header p:last-child,
+body[data-help-mode="hover"] .version-history-section .section-heading-row p,
+body[data-help-mode="hover"] .prepare-link-toggle small {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 30;
+  display: none;
+  width: max-content;
+  max-width: min(390px, 72vw);
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 7px 9px;
+  background: var(--panel-strong);
+  color: var(--muted);
+  box-shadow: var(--shadow);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+body[data-help-mode="hover"] .config-intro:hover > p,
+body[data-help-mode="hover"] .choice-panel:hover > .spec-note:not(#rearWeightOutput),
+body[data-help-mode="hover"] .gear-field:hover > .spec-note,
+body[data-help-mode="hover"] .config-control:hover > .recommendation-hint,
+body[data-help-mode="hover"] .availability-heading > div:hover p,
+body[data-help-mode="hover"] .manual-tune-header > div:first-child:hover p:last-child,
+body[data-help-mode="hover"] .workflow-dialog-header > div:hover p:last-child,
+body[data-help-mode="hover"] .version-history-section .section-heading-row > div:hover p,
+body[data-help-mode="hover"] .prepare-link-toggle > span:hover small {
+  display: block;
+}
+
+body[data-density="compact"].embedded-desktop .app-shell {
+  width: min(1920px, calc(100% - 16px));
+  padding-top: 6px;
+  padding-bottom: 10px;
+}
+
+body[data-density="compact"].embedded-desktop .topbar {
+  min-height: 44px;
+  margin-bottom: 5px;
+  padding: 5px 7px;
+}
+
+body[data-density="compact"] .workspace-context-bar {
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+}
+
+body[data-density="compact"] .config-page,
+body[data-density="compact"] .result-page,
+body[data-density="compact"] .gear-page,
+body[data-density="compact"] .symptom-page,
+body[data-density="compact"] .encyclopedia-page {
+  gap: 7px;
+}
+
+body[data-density="compact"] .config-intro,
+body[data-density="compact"] .choice-panel,
+body[data-density="compact"] .inline-config,
+body[data-density="compact"] .tune-stage,
+body[data-density="compact"] .gear-stage,
+body[data-density="compact"] .feedback-stage,
+body[data-density="compact"] .encyclopedia-stage {
+  padding: 10px;
+}
+
+body[data-density="compact"] .config-intro {
+  min-height: 0;
+}
+
+body[data-density="compact"] .config-layout,
+body[data-density="compact"] .tune-config-grid,
+body[data-density="compact"] .setup-grid,
+body[data-density="compact"] .meter-grid,
+body[data-density="compact"] .availability-grid,
+body[data-density="compact"] .adjustment-range-grid {
+  gap: 7px;
+}
+
+body[data-density="compact"] .panel-heading {
+  margin-bottom: 8px;
+}
+
+body[data-density="compact"] .availability-panel,
+body[data-density="compact"] .manual-tune-panel,
+body[data-density="compact"] .adjustment-range-panel {
+  margin-top: 7px;
+  padding: 8px;
+}
+
+body[data-density="compact"] .availability-heading {
+  margin-bottom: 7px;
+}
+
+body[data-density="compact"] .utility-button,
+body[data-density="compact"] .primary-button,
+body[data-density="compact"] input,
+body[data-density="compact"] select {
+  min-height: 30px;
+}
+
+body[data-density="compact"] .selected-tags span,
+body[data-density="compact"] .selection-preview span {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 0.78rem;
+}
+
+body[data-density="comfortable"].embedded-desktop .app-shell {
+  padding-top: 20px;
+}
+
+body[data-density="comfortable"].embedded-desktop .topbar,
+body[data-density="comfortable"] .workspace-context-bar {
+  padding: 14px 16px;
+}
+
+body[data-density="comfortable"] .config-page,
+body[data-density="comfortable"] .result-page,
+body[data-density="comfortable"] .gear-page,
+body[data-density="comfortable"] .symptom-page,
+body[data-density="comfortable"] .encyclopedia-page {
+  gap: 18px;
+}
+
+body[data-density="comfortable"] .config-intro,
+body[data-density="comfortable"] .choice-panel,
+body[data-density="comfortable"] .inline-config,
+body[data-density="comfortable"] .tune-stage,
+body[data-density="comfortable"] .gear-stage,
+body[data-density="comfortable"] .feedback-stage,
+body[data-density="comfortable"] .encyclopedia-stage {
+  padding: 24px;
+}
+
 @media (max-width: 1120px) {
   .workspace-context-bar {
     grid-template-columns: minmax(240px, 1fr) max-content;
@@ -2827,6 +3065,7 @@ h3 {
   }
 
   .workspace-state-grid,
+  .prepare-workflow,
   .prepare-summary-grid,
   .version-history-item {
     grid-template-columns: 1fr;

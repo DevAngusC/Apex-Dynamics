@@ -17,7 +17,7 @@
       <nav class="primary-nav" aria-label="主要工具" role="tablist">
         <button class="nav-button is-active" data-route="tuning" type="button" role="tab" aria-selected="true">基礎調校</button>
         <button class="nav-button" data-route="telemetry-live" type="button" role="tab" aria-selected="false">即時遙測</button>
-        <button class="nav-button" data-route="telemetry-review" type="button" role="tab" aria-selected="false">賽事回放</button>
+        <button class="nav-button" data-route="telemetry-review" type="button" role="tab" aria-selected="false">賽事庫</button>
       </nav>
 
       <div class="global-status" aria-live="polite">
@@ -31,6 +31,7 @@
         <span class="status-pill vehicle-status" id="vehicleStatus" title="尚未偵測遊戲車輛">未偵測車輛</span>
         <span class="status-pill" id="connectionStatus">未監聽</span>
         <span class="status-pill" id="recordingStatus">自動錄製待命</span>
+        <button class="ui-settings-button" id="uiSettingsButton" type="button" title="調整介面比例、密度與說明顯示">介面 90%</button>
         <label class="theme-toggle" for="themeToggle" title="切換淺色模式">
           <input id="themeToggle" type="checkbox" aria-label="切換淺色模式" checked />
           <span class="theme-toggle-track" aria-hidden="true">

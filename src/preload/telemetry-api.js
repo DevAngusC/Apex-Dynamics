@@ -35,6 +35,9 @@ contextBridge.exposeInMainWorld("fh6Desktop", {
   setShellHeight: (height) => ipcRenderer.invoke("app:set-shell-height", height),
   getTheme: () => ipcRenderer.invoke("app:get-theme"),
   setTheme: (theme) => ipcRenderer.invoke("app:set-theme", theme),
+  getUiSettings: () => ipcRenderer.invoke("app:get-ui-settings"),
+  setUiSettings: (settings) => ipcRenderer.invoke("app:set-ui-settings", settings),
+  openUiSettings: () => ipcRenderer.invoke("app:open-ui-settings"),
   getControlDevice: () => ipcRenderer.invoke("app:get-control-device"),
   setControlDevice: (controlDevice) => ipcRenderer.invoke("app:set-control-device", controlDevice),
   getTelemetryProfileLink: () => ipcRenderer.invoke("app:get-telemetry-profile-link"),
@@ -51,6 +54,7 @@ contextBridge.exposeInMainWorld("fh6Desktop", {
   openActiveProfileFolder: () => ipcRenderer.invoke("app:open-active-profile-folder"),
   onRouteChange: (callback) => on("app:route-changed", callback),
   onThemeChange: (callback) => on("app:theme-changed", callback),
+  onUiSettingsChange: (callback) => on("app:ui-settings-changed", callback),
   onControlDeviceChange: (callback) => on("app:control-device-changed", callback),
   onVehicleContextChange: (callback) => on("app:vehicle-context-changed", callback),
   onVehicleProfilesChange: (callback) => on("app:vehicle-profiles-changed", callback)

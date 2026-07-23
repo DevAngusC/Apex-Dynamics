@@ -34,7 +34,7 @@ test("switches visibility, broadcasts lifecycle state, and focuses the active vi
   assert.equal(telemetry.focused, true);
   assert.equal(messages.length, 3);
   assert.deepEqual(messages.map(([name]) => name), ["shell", "tuning", "telemetry"]);
-  assert.equal(titles.at(-1), "Apex Dynamics - 賽事回放");
+  assert.equal(titles.at(-1), "Apex Dynamics - 賽事庫");
   await assert.rejects(() => router.switchRoute("bad-route"), /不支援/);
 });
 

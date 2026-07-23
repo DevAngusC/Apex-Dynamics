@@ -18,7 +18,36 @@ const WHEEL_FIELDS = [
 ];
 
 const MAP_METRICS = new Set(["speed", "throttle", "brake", "line"]);
-const CURRENT_SUMMARY_SCHEMA = "fh6-tune-helper.telemetry.summary.v4";
+const CURRENT_SUMMARY_SCHEMA = "fh6-tune-helper.telemetry.summary.v5";
+const WIDGET_DEFAULTS = Object.freeze({
+  live: {
+    order: ["live-core", "live-data", "live-wheels"],
+    sizes: {
+      "live-core": "wide",
+      "live-data": "wide",
+      "live-wheels": "wide"
+    },
+    dimensions: {
+      "live-core": { columns: 12, minColumns: 3, minHeight: 96 },
+      "live-data": { columns: 12, minColumns: 4, minHeight: 260 },
+      "live-wheels": { columns: 12, minColumns: 4, minHeight: 240 }
+    }
+  },
+  review: {
+    order: ["review-sessions", "review-details", "review-analysis"],
+    sizes: {
+      "review-sessions": "standard",
+      "review-details": "standard",
+      "review-analysis": "wide"
+    },
+    dimensions: {
+      "review-sessions": { columns: 3, minColumns: 2, minHeight: 260 },
+      "review-details": { columns: 3, minColumns: 3, minHeight: 300 },
+      "review-analysis": { columns: 6, minColumns: 4, minHeight: 360 }
+    }
+  }
+});
+const WIDGET_SIZES = ["compact", "standard", "wide"];
 const TUNE_DISPLAY_FIELDS = [
   ["tireFront", "前胎壓", "BAR", 0.0689476],
   ["tireRear", "後胎壓", "BAR", 0.0689476],
@@ -51,6 +80,10 @@ const elements = {
   attachTelemetryProfileButton: document.querySelector("#attachTelemetryProfileButton"),
   detachTelemetryProfileButton: document.querySelector("#detachTelemetryProfileButton"),
   telemetryLinkStatus: document.querySelector("#telemetryLinkStatus"),
+  runObservedVehicle: document.querySelector("#runObservedVehicle"),
+  runLinkedProfile: document.querySelector("#runLinkedProfile"),
+  runLinkedRevision: document.querySelector("#runLinkedRevision"),
+  runMonitoringState: document.querySelector("#runMonitoringState"),
   refreshSessionsButton: document.querySelector("#refreshSessionsButton"),
   sessionSearchInput: document.querySelector("#sessionSearchInput"),
   sessionVisibilityFilter: document.querySelector("#sessionVisibilityFilter"),
@@ -153,16 +186,36 @@ const elements = {
   quickThrottleValue: document.querySelector("#quickThrottleValue"),
   quickBrakeValue: document.querySelector("#quickBrakeValue"),
   quickLatGValue: document.querySelector("#quickLatGValue"),
+  quickLapDeltaValue: document.querySelector("#quickLapDeltaValue"),
   quickWheelValue: document.querySelector("#quickWheelValue"),
+  gripCanvas: document.querySelector("#gripCanvas"),
+  gripVectorLabel: document.querySelector("#gripVectorLabel"),
+  inputTraceCanvas: document.querySelector("#inputTraceCanvas"),
+  balanceLabel: document.querySelector("#balanceLabel"),
+  balanceCursor: document.querySelector("#balanceCursor"),
+  balanceInterpretation: document.querySelector("#balanceInterpretation"),
   detailTabButtons: Array.from(document.querySelectorAll("[data-detail-tab]")),
   detailPanels: Array.from(document.querySelectorAll("[data-detail-panel]")),
   qualityConfidenceValue: document.querySelector("#qualityConfidenceValue"),
   qualityMovingValue: document.querySelector("#qualityMovingValue"),
   qualityRateValue: document.querySelector("#qualityRateValue"),
-  qualityEventsValue: document.querySelector("#qualityEventsValue")
+  qualityEventsValue: document.querySelector("#qualityEventsValue"),
+  widgetWorkspaceLabel: document.querySelector("#widgetWorkspaceLabel"),
+  widgetLayoutStatus: document.querySelector("#widgetLayoutStatus"),
+  hiddenWidgetTray: document.querySelector("#hiddenWidgetTray"),
+  resetCurrentLayoutButton: document.querySelector("#resetCurrentLayoutButton"),
+  editLayoutButton: document.querySelector("#editLayoutButton"),
+  widgetFieldDialog: document.querySelector("#widgetFieldDialog"),
+  widgetFieldDialogTitle: document.querySelector("#widgetFieldDialogTitle"),
+  widgetFieldList: document.querySelector("#widgetFieldList"),
+  showAllWidgetFieldsButton: document.querySelector("#showAllWidgetFieldsButton"),
+  hideAllWidgetFieldsButton: document.querySelector("#hideAllWidgetFieldsButton"),
+  resetWidgetFieldsButton: document.querySelector("#resetWidgetFieldsButton"),
+  autoWidgetHeightButton: document.querySelector("#autoWidgetHeightButton")
 };
 
 const wheelCards = Array.from(document.querySelectorAll(".wheel-card"));
+const widgetElements = Array.from(document.querySelectorAll("[data-widget-id]"));
 const state = {
   mode: "live",
   recording: false,
@@ -187,11 +240,27 @@ const state = {
   vehicleContext: null,
   telemetryProfileLink: null,
   changingTelemetryLink: false,
+  listening: false,
+  inputTrace: [],
   mapView: createFullMapView(),
-  cornerSegments: []
+  cornerSegments: [],
+  uiSettings: {
+    scale: 0.9,
+    density: "compact",
+    helpMode: "hover",
+    widgetLayouts: {
+      live: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} },
+      review: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} }
+    }
+  },
+  layoutEditing: false,
+  draggedWidgetId: null,
+  resizingWidget: null,
+  fieldDialogWidgetId: null
 };
 
 buildWheelCards();
+initializeWidgetEditor();
 renderReplayEmpty();
 renderQuality(null);
 refreshSessions();
@@ -331,6 +400,7 @@ viewRuntime.onActiveChange((active) => {
   else stopReplayPlayback();
 });
 viewRuntime.onThemeChange(applyDesktopTheme);
+viewRuntime.onUiSettingsChange(applyUiSettings);
 
 api.getState().then(updateState).catch((error) => log(error.message, true));
 
@@ -354,6 +424,602 @@ if (typeof ResizeObserver === "function") {
   eventRailObserver.observe(elements.eventMarkers);
 }
 
+function initializeWidgetEditor() {
+  for (const widget of widgetElements) {
+    registerWidgetFields(widget);
+    const controls = document.createElement("aside");
+    controls.className = "widget-edit-controls";
+    controls.innerHTML = `
+      <button type="button" class="widget-drag-handle" data-widget-action="drag" title="拖曳排序" aria-label="拖曳排序">移動</button>
+      <button type="button" data-widget-action="size" title="循環切換模組寬度">寬度</button>
+      <button type="button" data-widget-action="fields" title="選擇顯示欄位">欄位</button>
+      <button type="button" data-widget-action="hide" title="隱藏模組">隱藏</button>
+    `;
+    controls.addEventListener("click", handleWidgetAction);
+    widget.prepend(controls);
+    for (const edge of ["n", "ne", "e", "se", "s", "sw", "w", "nw"]) {
+      const handle = document.createElement("span");
+      handle.className = `widget-resize-handle is-${edge}`;
+      handle.dataset.resizeEdge = edge;
+      handle.setAttribute("aria-hidden", "true");
+      handle.addEventListener("pointerdown", handleWidgetResizeStart);
+      widget.append(handle);
+    }
+    widget.addEventListener("dragstart", handleWidgetDragStart);
+    widget.addEventListener("dragend", handleWidgetDragEnd);
+  }
+
+  for (const zone of document.querySelectorAll("[data-widget-zone]")) {
+    zone.addEventListener("dragover", handleWidgetDragOver);
+    zone.addEventListener("drop", handleWidgetDrop);
+  }
+
+  elements.editLayoutButton?.addEventListener("click", () => {
+    setLayoutEditing(!state.layoutEditing);
+  });
+  elements.resetCurrentLayoutButton?.addEventListener("click", resetCurrentWidgetLayout);
+  elements.hiddenWidgetTray?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-restore-widget]");
+    if (!button) return;
+    setWidgetHidden(button.dataset.restoreWidget, false);
+  });
+  elements.showAllWidgetFieldsButton?.addEventListener("click", () => setAllWidgetFieldsVisible(true));
+  elements.hideAllWidgetFieldsButton?.addEventListener("click", () => setAllWidgetFieldsVisible(false));
+  elements.resetWidgetFieldsButton?.addEventListener("click", () => setAllWidgetFieldsVisible(true));
+  elements.autoWidgetHeightButton?.addEventListener("click", resetActiveWidgetHeight);
+  elements.widgetFieldDialog?.addEventListener("close", () => {
+    state.fieldDialogWidgetId = null;
+  });
+
+  setLayoutEditing(false);
+}
+
+function applyUiSettings(settings) {
+  if (!settings || typeof settings !== "object") return;
+  state.uiSettings = {
+    ...state.uiSettings,
+    ...settings,
+    widgetLayouts: {
+      ...state.uiSettings.widgetLayouts,
+      ...(settings.widgetLayouts ?? {})
+    }
+  };
+  document.body.dataset.density = state.uiSettings.density ?? "compact";
+  document.body.dataset.helpMode = state.uiSettings.helpMode ?? "hover";
+  applyWidgetLayout();
+  scheduleCanvasRender();
+}
+
+function setLayoutEditing(editing) {
+  state.layoutEditing = Boolean(editing);
+  document.body.classList.toggle("is-layout-editing", state.layoutEditing);
+  if (elements.editLayoutButton) {
+    elements.editLayoutButton.textContent = state.layoutEditing ? "完成配置" : "編輯版面";
+    elements.editLayoutButton.classList.toggle("is-active", state.layoutEditing);
+  }
+  for (const widget of widgetElements) {
+    widget.draggable = state.layoutEditing && widget.parentElement?.hasAttribute("data-widget-zone");
+  }
+  if (!state.layoutEditing && elements.widgetFieldDialog?.open) {
+    elements.widgetFieldDialog.close();
+  }
+  renderWidgetToolbar();
+}
+
+function applyWidgetLayout() {
+  for (const mode of Object.keys(WIDGET_DEFAULTS)) {
+    const layout = widgetLayoutFor(mode);
+    const order = completeWidgetOrder(mode, layout.order);
+    for (const zone of document.querySelectorAll("[data-widget-zone]")) {
+      const widgets = Array.from(zone.children).filter(
+        (child) => child.hasAttribute("data-widget-id") && widgetMode(child.dataset.widgetId) === mode
+      );
+      if (widgets.length < 2) continue;
+      widgets
+        .sort((left, right) => order.indexOf(left.dataset.widgetId) - order.indexOf(right.dataset.widgetId))
+        .forEach((widget) => zone.append(widget));
+    }
+
+    for (const widget of widgetsForMode(mode)) {
+      const widgetId = widget.dataset.widgetId;
+      const dimension = widgetDimensionFor(mode, widgetId, layout);
+      const size = sizeForColumns(mode, widgetId, dimension.columns);
+      widget.classList.toggle("is-widget-hidden", layout.hidden.includes(widgetId));
+      applyWidgetDimension(widget, dimension);
+      applyWidgetFieldVisibility(widget, layout.fields?.[widgetId] ?? []);
+      for (const candidate of WIDGET_SIZES) {
+        widget.classList.toggle(`widget-size-${candidate}`, candidate === size);
+      }
+      const sizeButton = widget.querySelector('[data-widget-action="size"]');
+      if (sizeButton) {
+        sizeButton.textContent = `寬 ${dimension.columns}/12`;
+        sizeButton.title = `目前寬度 ${dimension.columns}/12；可拖曳四周控制點或按下循環切換`;
+      }
+    }
+  }
+  renderWidgetToolbar();
+}
+
+function renderWidgetToolbar() {
+  const modeLabel = state.mode === "review" ? "賽事庫" : "即時遙測";
+  if (elements.widgetWorkspaceLabel) {
+    elements.widgetWorkspaceLabel.textContent = `${modeLabel}工作區`;
+  }
+  if (elements.widgetLayoutStatus) {
+    elements.widgetLayoutStatus.textContent = state.layoutEditing
+      ? "拖曳標題排序；拖曳四邊或四角調整寬高；「欄位」可控制內容"
+      : "固定車輛身分與掛鉤狀態；其餘模組可自行配置";
+  }
+  if (!elements.hiddenWidgetTray) return;
+
+  const layout = widgetLayoutFor(state.mode);
+  elements.hiddenWidgetTray.replaceChildren();
+  for (const widgetId of layout.hidden) {
+    const widget = document.querySelector(`[data-widget-id="${widgetId}"]`);
+    if (!widget || widgetMode(widgetId) !== state.mode) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "restore-widget-button";
+    button.dataset.restoreWidget = widgetId;
+    button.textContent = `顯示 ${widget.dataset.widgetLabel ?? widgetId}`;
+    elements.hiddenWidgetTray.append(button);
+  }
+}
+
+function handleWidgetAction(event) {
+  const button = event.target.closest("[data-widget-action]");
+  if (!button || !state.layoutEditing) return;
+  const widget = button.closest("[data-widget-id]");
+  if (!widget) return;
+  event.stopPropagation();
+
+  if (button.dataset.widgetAction === "hide") {
+    setWidgetHidden(widget.dataset.widgetId, true);
+  } else if (button.dataset.widgetAction === "size") {
+    cycleWidgetSize(widget.dataset.widgetId);
+  } else if (button.dataset.widgetAction === "fields") {
+    openWidgetFieldDialog(widget.dataset.widgetId);
+  }
+}
+
+function handleWidgetDragStart(event) {
+  const widget = event.currentTarget;
+  if (!state.layoutEditing || !widget.draggable || state.resizingWidget) {
+    event.preventDefault();
+    return;
+  }
+  state.draggedWidgetId = widget.dataset.widgetId;
+  widget.classList.add("is-widget-dragging");
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", state.draggedWidgetId);
+  }
+}
+
+function handleWidgetDragOver(event) {
+  if (!state.layoutEditing || !state.draggedWidgetId) return;
+  const zone = event.currentTarget;
+  const draggedWidget = document.querySelector(`[data-widget-id="${state.draggedWidgetId}"]`);
+  if (!draggedWidget || draggedWidget.parentElement !== zone) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+
+  const candidate = event.target.closest("[data-widget-id]");
+  if (!candidate || candidate === draggedWidget || candidate.parentElement !== zone) {
+    zone.append(draggedWidget);
+    return;
+  }
+  const bounds = candidate.getBoundingClientRect();
+  const before = Math.abs(event.clientY - (bounds.top + bounds.height / 2)) >
+    Math.abs(event.clientX - (bounds.left + bounds.width / 2))
+    ? event.clientY < bounds.top + bounds.height / 2
+    : event.clientX < bounds.left + bounds.width / 2;
+  zone.insertBefore(draggedWidget, before ? candidate : candidate.nextSibling);
+}
+
+function handleWidgetDrop(event) {
+  if (!state.draggedWidgetId) return;
+  event.preventDefault();
+  persistCurrentWidgetLayout();
+}
+
+function handleWidgetDragEnd(event) {
+  event.currentTarget.classList.remove("is-widget-dragging");
+  if (state.draggedWidgetId) {
+    state.draggedWidgetId = null;
+    persistCurrentWidgetLayout();
+  }
+}
+
+function cycleWidgetSize(widgetId) {
+  const mode = widgetMode(widgetId);
+  if (!mode) return;
+  const layout = widgetLayoutFor(mode);
+  const defaults = WIDGET_DEFAULTS[mode].dimensions[widgetId];
+  const currentDimension = widgetDimensionFor(mode, widgetId, layout);
+  const presets = [...new Set([defaults.minColumns, defaults.columns, 12])].sort((left, right) => left - right);
+  const currentIndex = presets.indexOf(currentDimension.columns);
+  const nextColumns = presets[(currentIndex + 1) % presets.length];
+  const nextSize = sizeForColumns(mode, widgetId, nextColumns);
+  state.uiSettings.widgetLayouts[mode] = {
+    ...layout,
+    sizes: { ...layout.sizes, [widgetId]: nextSize },
+    dimensions: {
+      ...layout.dimensions,
+      [widgetId]: { ...layout.dimensions?.[widgetId], columns: nextColumns }
+    }
+  };
+  applyWidgetLayout();
+  persistUiSettings();
+}
+
+function setWidgetHidden(widgetId, hidden) {
+  const mode = widgetMode(widgetId);
+  if (!mode) return;
+  const layout = widgetLayoutFor(mode);
+  const hiddenWidgets = new Set(layout.hidden);
+  if (hidden) hiddenWidgets.add(widgetId);
+  else hiddenWidgets.delete(widgetId);
+  state.uiSettings.widgetLayouts[mode] = { ...layout, hidden: Array.from(hiddenWidgets) };
+  applyWidgetLayout();
+  persistUiSettings();
+}
+
+function resetCurrentWidgetLayout() {
+  state.uiSettings.widgetLayouts[state.mode] = {
+    order: [],
+    hidden: [],
+    sizes: {},
+    dimensions: {},
+    fields: {}
+  };
+  applyWidgetLayout();
+  persistUiSettings();
+}
+
+function persistCurrentWidgetLayout() {
+  const mode = state.mode;
+  const layout = widgetLayoutFor(mode);
+  state.uiSettings.widgetLayouts[mode] = {
+    ...layout,
+    order: completeWidgetOrder(mode, widgetsForMode(mode).map((widget) => widget.dataset.widgetId))
+  };
+  persistUiSettings();
+}
+
+async function persistUiSettings() {
+  try {
+    const saved = await desktopApi?.setUiSettings?.(state.uiSettings);
+    if (saved) applyUiSettings(saved);
+  } catch (error) {
+    log(`無法保存介面配置：${error.message}`, true);
+  }
+}
+
+function widgetLayoutFor(mode) {
+  const layout = state.uiSettings.widgetLayouts?.[mode] ?? {};
+  return {
+    order: Array.isArray(layout.order) ? layout.order : [],
+    hidden: Array.isArray(layout.hidden) ? layout.hidden : [],
+    sizes: layout.sizes && typeof layout.sizes === "object" ? layout.sizes : {},
+    dimensions: layout.dimensions && typeof layout.dimensions === "object" ? layout.dimensions : {},
+    fields: layout.fields && typeof layout.fields === "object" ? layout.fields : {}
+  };
+}
+
+function widgetsForMode(mode) {
+  return widgetElements.filter((widget) => widgetMode(widget.dataset.widgetId) === mode);
+}
+
+function widgetMode(widgetId) {
+  if (widgetId?.startsWith("live-")) return "live";
+  if (widgetId?.startsWith("review-")) return "review";
+  return null;
+}
+
+function completeWidgetOrder(mode, order) {
+  const validIds = new Set(WIDGET_DEFAULTS[mode].order);
+  const normalized = Array.from(new Set(order)).filter((widgetId) => validIds.has(widgetId));
+  for (const widgetId of WIDGET_DEFAULTS[mode].order) {
+    if (!normalized.includes(widgetId)) normalized.push(widgetId);
+  }
+  return normalized;
+}
+
+function handleWidgetResizeStart(event) {
+  if (!state.layoutEditing || event.button !== 0) return;
+  const handle = event.currentTarget;
+  const widget = handle.closest("[data-widget-id]");
+  const mode = widgetMode(widget?.dataset.widgetId);
+  if (!widget || !mode) return;
+  event.preventDefault();
+  event.stopPropagation();
+
+  const layout = widgetLayoutFor(mode);
+  const dimension = widgetDimensionFor(mode, widget.dataset.widgetId, layout);
+  const bounds = widget.getBoundingClientRect();
+  const zoneBounds = widget.parentElement.getBoundingClientRect();
+  const defaults = WIDGET_DEFAULTS[mode].dimensions[widget.dataset.widgetId];
+  state.resizingWidget = {
+    widgetId: widget.dataset.widgetId,
+    mode,
+    edge: handle.dataset.resizeEdge,
+    startX: event.clientX,
+    startY: event.clientY,
+    startColumns: dimension.columns,
+    startHeight: bounds.height,
+    columns: dimension.columns,
+    height: dimension.height,
+    columnUnit: Math.max(1, zoneBounds.width / 12),
+    minColumns: defaults.minColumns,
+    minHeight: defaults.minHeight
+  };
+  document.body.classList.add("is-widget-resizing");
+  window.addEventListener("pointermove", handleWidgetResizeMove);
+  window.addEventListener("pointerup", handleWidgetResizeEnd, { once: true });
+}
+
+function handleWidgetResizeMove(event) {
+  const resize = state.resizingWidget;
+  if (!resize) return;
+  const widget = document.querySelector(`[data-widget-id="${resize.widgetId}"]`);
+  if (!widget) return;
+
+  if (resize.edge.includes("e") || resize.edge.includes("w")) {
+    const horizontalDelta = resize.edge.includes("w")
+      ? resize.startX - event.clientX
+      : event.clientX - resize.startX;
+    resize.columns = clampNumber(
+      Math.round(resize.startColumns + horizontalDelta / resize.columnUnit),
+      resize.minColumns,
+      12
+    );
+  }
+  if (resize.edge.includes("n") || resize.edge.includes("s")) {
+    const verticalDelta = resize.edge.includes("n")
+      ? resize.startY - event.clientY
+      : event.clientY - resize.startY;
+    resize.height = clampNumber(Math.round(resize.startHeight + verticalDelta), resize.minHeight, 3200);
+  }
+  applyWidgetDimension(widget, { columns: resize.columns, height: resize.height });
+  const sizeButton = widget.querySelector('[data-widget-action="size"]');
+  if (sizeButton) sizeButton.textContent = `寬 ${resize.columns}/12`;
+  scheduleCanvasRender();
+}
+
+function handleWidgetResizeEnd() {
+  const resize = state.resizingWidget;
+  window.removeEventListener("pointermove", handleWidgetResizeMove);
+  document.body.classList.remove("is-widget-resizing");
+  state.resizingWidget = null;
+  if (!resize) return;
+
+  const layout = widgetLayoutFor(resize.mode);
+  const previous = layout.dimensions?.[resize.widgetId] ?? {};
+  const resizedHorizontally = resize.edge.includes("e") || resize.edge.includes("w");
+  const resizedVertically = resize.edge.includes("n") || resize.edge.includes("s");
+  state.uiSettings.widgetLayouts[resize.mode] = {
+    ...layout,
+    sizes: {
+      ...layout.sizes,
+      [resize.widgetId]: sizeForColumns(resize.mode, resize.widgetId, resize.columns)
+    },
+    dimensions: {
+      ...layout.dimensions,
+      [resize.widgetId]: {
+        ...previous,
+        columns: resizedHorizontally ? resize.columns : widgetDimensionFor(resize.mode, resize.widgetId, layout).columns,
+        height: resizedVertically ? resize.height : previous.height ?? null
+      }
+    }
+  };
+  applyWidgetLayout();
+  persistUiSettings();
+}
+
+function widgetDimensionFor(mode, widgetId, layout) {
+  const defaults = WIDGET_DEFAULTS[mode].dimensions[widgetId];
+  const saved = layout.dimensions?.[widgetId] ?? {};
+  let columns = saved.columns == null ? NaN : Number(saved.columns);
+  if (!Number.isFinite(columns)) {
+    const legacySize = layout.sizes?.[widgetId] ?? WIDGET_DEFAULTS[mode].sizes[widgetId];
+    columns = legacySize === "wide" ? 12 : legacySize === "compact" ? defaults.minColumns : defaults.columns;
+  }
+  const height = saved.height == null ? NaN : Number(saved.height);
+  return {
+    columns: clampNumber(Math.round(columns), defaults.minColumns, 12),
+    height: Number.isFinite(height) ? clampNumber(Math.round(height), defaults.minHeight, 3200) : null
+  };
+}
+
+function applyWidgetDimension(widget, dimension) {
+  widget.style.setProperty("--widget-column-span", String(dimension.columns));
+  widget.dataset.widgetColumns = String(dimension.columns);
+  if (Number.isFinite(dimension.height)) {
+    widget.style.setProperty("--widget-user-height", `${dimension.height}px`);
+    widget.classList.add("has-custom-height");
+  } else {
+    widget.style.removeProperty("--widget-user-height");
+    widget.classList.remove("has-custom-height");
+  }
+}
+
+function sizeForColumns(mode, widgetId, columns) {
+  const defaults = WIDGET_DEFAULTS[mode].dimensions[widgetId];
+  if (columns >= 12) return "wide";
+  if (columns <= defaults.minColumns) return "compact";
+  return "standard";
+}
+
+function registerWidgetFields(widget) {
+  const widgetId = widget.dataset.widgetId;
+  const definitions = [];
+  const add = (key, label, targets) => {
+    const normalizedKey = normalizeFieldKey(key);
+    const targetList = Array.from(targets ?? []).filter(Boolean);
+    if (!normalizedKey || !targetList.length) return;
+    for (const target of targetList) {
+      target.dataset.widgetFieldKey = normalizedKey;
+      target.dataset.widgetFieldLabel = cleanFieldLabel(label);
+    }
+    definitions.push({ key: normalizedKey, label: cleanFieldLabel(label) });
+  };
+
+  if (widgetId === "live-core") {
+    for (const [index, item] of Array.from(widget.querySelectorAll(":scope > div")).entries()) {
+      add(fieldKeyFromElement(item, `core-${index}`), item.querySelector(":scope > span")?.textContent, [item]);
+    }
+  } else if (widgetId === "live-data") {
+    for (const [index, card] of Array.from(widget.querySelectorAll(".live-visual-card")).entries()) {
+      add(`visual-${index}`, card.querySelector("h3")?.textContent, [card]);
+    }
+    for (const [index, item] of Array.from(widget.querySelectorAll(".snapshot-grid > div")).entries()) {
+      const panel = item.closest(".snapshot-panel");
+      const label = `${panel?.querySelector("h3")?.textContent ?? "資料"} · ${item.querySelector("dt")?.textContent ?? ""}`;
+      add(fieldKeyFromElement(item, `data-${index}`), label, [item]);
+    }
+  } else if (widgetId === "live-wheels") {
+    for (const [fieldKey, label] of WHEEL_FIELDS) {
+      const targets = widget.querySelectorAll(`.wheel-card dl > div:has(dd[data-field="${fieldKey}"])`);
+      add(`wheel-${fieldKey}`, label, targets);
+    }
+  } else if (widgetId === "review-sessions") {
+    add("session-filters", "搜尋與篩選", [widget.querySelector(".session-tools")]);
+    add("storage-summary", "儲存空間摘要", [widget.querySelector(".storage-summary")]);
+    add("session-list", "賽事紀錄清單", [widget.querySelector(".session-list")]);
+  } else if (widgetId === "review-details") {
+    add("session-name", "賽事名稱", [widget.querySelector(".rename-row")]);
+    add("session-folder", "檔案位置", [widget.querySelector(".file-list")]);
+    for (const [index, item] of Array.from(widget.querySelectorAll(".session-context-grid > div")).entries()) {
+      add(fieldKeyFromElement(item, `context-${index}`), item.querySelector("span")?.textContent, [item]);
+    }
+    add("tuning-context", "錄製時調校資料", [widget.querySelector(".tuning-context")]);
+    add("review-notes", "試車紀錄與修改方向", [widget.querySelector(".session-review-editor")]);
+  } else if (widgetId === "review-analysis") {
+    add("replay-controls", "回放控制", [widget.querySelector(".replay-controls")]);
+    for (const [index, item] of Array.from(widget.querySelectorAll(".track-analysis-item")).entries()) {
+      add(fieldKeyFromElement(item, `track-${index}`), item.querySelector("span")?.textContent, [item]);
+    }
+    add("track-map", "單圈地圖", [widget.querySelector(".review-map-panel")]);
+    add("elevation", "高度資料", [widget.querySelector(".elevation-strip")]);
+    add("timeline", "播放時間軸", [widget.querySelector(".timeline")]);
+    add("event-rail", "判讀事件時間軸", [widget.querySelector(".event-rail")]);
+    add("findings", "判讀證據與調校建議", [widget.querySelector(".findings")]);
+  }
+  widget._fieldDefinitions = Array.from(new Map(definitions.map((definition) => [definition.key, definition])).values());
+}
+
+function fieldKeyFromElement(element, fallback) {
+  const identified = element?.id || element?.querySelector("[id]")?.id;
+  return normalizeFieldKey(identified || fallback);
+}
+
+function normalizeFieldKey(value) {
+  return String(value ?? "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .toLowerCase()
+    .replace(/[^a-z0-9:.-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 96);
+}
+
+function cleanFieldLabel(value) {
+  return String(value ?? "未命名欄位").replace(/\s+/g, " ").trim().slice(0, 80) || "未命名欄位";
+}
+
+function applyWidgetFieldVisibility(widget, hiddenFieldKeys) {
+  const hidden = new Set(Array.isArray(hiddenFieldKeys) ? hiddenFieldKeys : []);
+  for (const field of widget.querySelectorAll("[data-widget-field-key]")) {
+    field.classList.toggle("is-widget-field-hidden", hidden.has(field.dataset.widgetFieldKey));
+  }
+}
+
+function openWidgetFieldDialog(widgetId) {
+  const widget = document.querySelector(`[data-widget-id="${widgetId}"]`);
+  if (!widget || !elements.widgetFieldDialog) return;
+  state.fieldDialogWidgetId = widgetId;
+  elements.widgetFieldDialogTitle.textContent = `${widget.dataset.widgetLabel ?? "模組"}顯示欄位`;
+  renderWidgetFieldList();
+  elements.widgetFieldDialog.showModal();
+}
+
+function renderWidgetFieldList() {
+  const widgetId = state.fieldDialogWidgetId;
+  const widget = document.querySelector(`[data-widget-id="${widgetId}"]`);
+  if (!widget || !elements.widgetFieldList) return;
+  const mode = widgetMode(widgetId);
+  const hidden = new Set(widgetLayoutFor(mode).fields?.[widgetId] ?? []);
+  elements.widgetFieldList.replaceChildren();
+  for (const definition of widget._fieldDefinitions ?? []) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    const text = document.createElement("span");
+    input.type = "checkbox";
+    input.checked = !hidden.has(definition.key);
+    input.addEventListener("change", () => {
+      setWidgetFieldVisible(widgetId, definition.key, input.checked);
+    });
+    text.textContent = definition.label;
+    label.append(input, text);
+    elements.widgetFieldList.append(label);
+  }
+}
+
+function setWidgetFieldVisible(widgetId, fieldKey, visible) {
+  const mode = widgetMode(widgetId);
+  if (!mode) return;
+  const layout = widgetLayoutFor(mode);
+  const hidden = new Set(layout.fields?.[widgetId] ?? []);
+  if (visible) hidden.delete(fieldKey);
+  else hidden.add(fieldKey);
+  state.uiSettings.widgetLayouts[mode] = {
+    ...layout,
+    fields: { ...layout.fields, [widgetId]: Array.from(hidden) }
+  };
+  applyWidgetLayout();
+  persistUiSettings();
+}
+
+function setAllWidgetFieldsVisible(visible) {
+  const widgetId = state.fieldDialogWidgetId;
+  const widget = document.querySelector(`[data-widget-id="${widgetId}"]`);
+  const mode = widgetMode(widgetId);
+  if (!widget || !mode) return;
+  const layout = widgetLayoutFor(mode);
+  const hidden = visible ? [] : (widget._fieldDefinitions ?? []).map((definition) => definition.key);
+  state.uiSettings.widgetLayouts[mode] = {
+    ...layout,
+    fields: { ...layout.fields, [widgetId]: hidden }
+  };
+  applyWidgetLayout();
+  renderWidgetFieldList();
+  persistUiSettings();
+}
+
+function resetActiveWidgetHeight() {
+  const widgetId = state.fieldDialogWidgetId;
+  const mode = widgetMode(widgetId);
+  if (!mode) return;
+  const layout = widgetLayoutFor(mode);
+  state.uiSettings.widgetLayouts[mode] = {
+    ...layout,
+    dimensions: {
+      ...layout.dimensions,
+      [widgetId]: { ...layout.dimensions?.[widgetId], height: null }
+    }
+  };
+  applyWidgetLayout();
+  persistUiSettings();
+}
+
+function clampNumber(value, minimum, maximum) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function sizeLabel(size) {
+  return { compact: "精簡", standard: "標準", wide: "展開" }[size] ?? "標準";
+}
+
 function applyDesktopTheme(theme) {
   const normalizedTheme = theme === "dark" ? "dark" : "light";
   document.body.dataset.theme = normalizedTheme;
@@ -365,6 +1031,7 @@ function scheduleCanvasRender() {
     drawCurrentMap();
     drawCurrentElevation();
     renderEventMarkers();
+    drawLiveVisuals(state.latestLiveFrame ?? emptyFrame(), false);
   });
 }
 
@@ -386,6 +1053,7 @@ function setMode(mode) {
   } else {
     renderReplayEmpty();
   }
+  applyWidgetLayout();
   drawCurrentMap();
   drawCurrentElevation();
 }
@@ -421,6 +1089,7 @@ function updateState(nextState) {
   const listener = nextState.listener ?? nextState;
   const autoRecord = nextState.autoRecord ?? {};
   state.recording = Boolean(nextState.recording);
+  state.listening = Boolean(listener.listening);
   renderTelemetryLinkControls();
   elements.autoRecordToggle.checked = autoRecord.enabled !== false;
   elements.packetsValue.textContent = String(listener.packetsReceived ?? 0);
@@ -553,8 +1222,26 @@ function renderTuningContext(context) {
     name.textContent = label;
     const scale = gameValues ? 1 : legacyScale;
     value.textContent = `${formatNumber(Number(values[key]) * scale, 2)}${unit ? ` ${unit}` : ""}`;
+    const fieldKey = normalizeFieldKey(`tune-${key}`);
+    item.dataset.widgetFieldKey = fieldKey;
+    item.dataset.widgetFieldLabel = cleanFieldLabel(`調校 · ${label}`);
     item.append(name, value);
     elements.tuningContextValues.append(item);
+    registerDynamicWidgetField("review-details", fieldKey, `調校 · ${label}`);
+  }
+  applyWidgetFieldVisibility(
+    document.querySelector('[data-widget-id="review-details"]'),
+    widgetLayoutFor("review").fields?.["review-details"] ?? []
+  );
+}
+
+function registerDynamicWidgetField(widgetId, key, label) {
+  const widget = document.querySelector(`[data-widget-id="${widgetId}"]`);
+  if (!widget) return;
+  const definitions = widget._fieldDefinitions ?? [];
+  if (!definitions.some((definition) => definition.key === key)) {
+    definitions.push({ key, label: cleanFieldLabel(label) });
+    widget._fieldDefinitions = definitions;
   }
 }
 
@@ -666,6 +1353,41 @@ function renderTelemetryLinkControls() {
   }
   if (["manual-model-mismatch", "missing-profile", "missing-revision"].includes(status)) {
     elements.telemetryLinkStatus.classList.add("is-error");
+  }
+
+  const observedLabel = context.observedVehicle ? context.observedLabel : "等待 FH6";
+  const revisionLabel = linkedTarget?.revision.label
+    ?? (context.linkedRevision?.savedAt ? `版本 ${formatDateTime(context.linkedRevision.savedAt)}` : linkedRevisionId ? "指定版本" : "未指定");
+  const contextTone = status === "manual-exact"
+    ? "match"
+    : ["manual-model-mismatch", "missing-profile", "missing-revision"].includes(status)
+      ? "error"
+      : status === "detached" ? "" : "warning";
+  const monitoringLabel = !state.listening
+    ? "接收器未啟動"
+    : !linkedProfileId
+      ? "接收中 · 未掛鉤"
+      : status === "manual-exact"
+        ? state.recording ? "錄製中 · 車輛一致" : "就緒 · 車輛一致"
+        : state.recording ? "錄製中 · 待確認" : "接收中 · 待確認";
+
+  elements.runObservedVehicle.textContent = observedLabel;
+  elements.runObservedVehicle.title = context.observedLabel ?? "尚未收到 FH6 Data Out";
+  elements.runLinkedProfile.textContent = linkedProfileId ? profileName : "未掛鉤";
+  elements.runLinkedRevision.textContent = linkedProfileId ? revisionLabel : "未指定";
+  elements.runMonitoringState.textContent = monitoringLabel;
+  for (const element of [
+    elements.runObservedVehicle,
+    elements.runLinkedProfile,
+    elements.runLinkedRevision,
+    elements.runMonitoringState
+  ]) {
+    element.classList.remove("is-match", "is-warning", "is-error");
+    if (contextTone) element.classList.add(`is-${contextTone}`);
+  }
+  if (!state.listening) {
+    elements.runMonitoringState.classList.remove("is-match", "is-error");
+    elements.runMonitoringState.classList.add("is-warning");
   }
 }
 
@@ -863,7 +1585,9 @@ function renderSessionList() {
     const meta = document.createElement("span");
     const time = document.createElement("span");
     const context = document.createElement("span");
+    const badges = document.createElement("div");
     meta.className = "session-item-meta";
+    badges.className = "session-item-badges";
     title.textContent = session.metadata?.name || session.id;
     const quality = session.metadata?.quality;
     const qualityLabel = session.metadata?.analysisSchema === CURRENT_SUMMARY_SCHEMA
@@ -873,10 +1597,37 @@ function renderSessionList() {
     const snapshot = session.metadata?.tuningContext?.snapshot;
     const vehicleContext = session.metadata?.vehicleContext;
     const vehicleName = vehicleContext?.linkedProfile?.name || snapshot?.vehicle?.vehicleName || vehicleContext?.observedLabel || "未連結車輛";
+    const tuningContext = session.metadata?.tuningContext;
     const review = session.metadata?.review ?? {};
     context.textContent = [vehicleName, review.trackName, review.testPurpose].filter(Boolean).join(" · ");
     time.textContent = `${formatDateTime(session.startedAt)} · ${session.metadata?.archived ? "已封存" : session.endedAt ? "已完成" : "錄製中"}`;
-    item.append(title, context, meta, time);
+    const matchStatus = vehicleContext?.linkStatus ?? vehicleContext?.matchStatus ?? "detached";
+    const matchBadge = document.createElement("span");
+    matchBadge.className = "session-badge";
+    if (matchStatus === "manual-exact") {
+      matchBadge.classList.add("is-match");
+      matchBadge.textContent = "錄製時車輛一致";
+    } else if (["manual-build-mismatch", "manual-model-mismatch"].includes(matchStatus)) {
+      matchBadge.classList.add("is-error");
+      matchBadge.textContent = matchStatus === "manual-build-mismatch" ? "錄製時改裝不符" : "錄製時車型不符";
+    } else {
+      matchBadge.classList.add("is-warning");
+      matchBadge.textContent = "錄製時未驗證";
+    }
+    const linkBadge = document.createElement("span");
+    linkBadge.className = "session-badge";
+    if (tuningContext?.linkOrigin === "manual-pre-race" && tuningContext?.appliedAtCapture !== false) {
+      linkBadge.classList.add("is-match");
+      linkBadge.textContent = "賽前版本快照";
+    } else if (tuningContext?.linkOrigin === "post-race" || tuningContext?.appliedAtCapture === false) {
+      linkBadge.classList.add("is-warning");
+      linkBadge.textContent = "賽後連結";
+    } else {
+      linkBadge.classList.add("is-warning");
+      linkBadge.textContent = "無可驗證版本";
+    }
+    badges.append(matchBadge, linkBadge);
+    item.append(title, badges, context, meta, time);
     item.addEventListener("click", () => loadHistorySession(session.id));
     elements.sessionList.append(item);
   }
@@ -1249,6 +2000,7 @@ function renderFrame(frame, modeLabel) {
   setText(elements.quickThrottleValue, throttle);
   setText(elements.quickBrakeValue, brake);
   setText(elements.quickLatGValue, formatOptional(safeFrame.motion.accelerationG?.x, 2));
+  setText(elements.quickLapDeltaValue, formatLapDelta(safeFrame.lastLapSeconds, safeFrame.bestLapSeconds));
   setText(elements.quickWheelValue, formatWheelStatus(safeFrame.wheels));
 
   for (const card of wheelCards) {
@@ -1263,6 +2015,136 @@ function renderFrame(frame, modeLabel) {
   }
 
   elements.sourceModeLabel.textContent = modeLabel;
+  if (state.mode === "live") drawLiveVisuals(safeFrame, true);
+}
+
+function drawLiveVisuals(frame, rememberTrace) {
+  if (rememberTrace) {
+    state.inputTrace.push({
+      throttle: numberOrNull(frame.inputs?.throttlePct),
+      brake: numberOrNull(frame.inputs?.brakePct),
+      steer: numberOrNull(frame.inputs?.steerPct)
+    });
+    if (state.inputTrace.length > 180) state.inputTrace.splice(0, state.inputTrace.length - 180);
+  }
+  drawGripCircle(frame);
+  drawInputTrace();
+  renderAxleBalance(frame);
+}
+
+function drawGripCircle(frame) {
+  const canvas = elements.gripCanvas;
+  const context = canvas?.getContext("2d");
+  if (!context) return;
+  const width = canvas.width;
+  const height = canvas.height;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const radius = Math.min(width, height) * 0.4;
+  const lateral = numberOrNull(frame.motion?.accelerationG?.x) ?? 0;
+  const longitudinal = numberOrNull(frame.motion?.accelerationG?.z) ?? 0;
+  context.clearRect(0, 0, width, height);
+  context.strokeStyle = themeColor("--canvas-line-muted", "rgba(154,169,189,.3)");
+  context.lineWidth = 1;
+  for (const ratio of [0.5, 1]) {
+    context.beginPath();
+    context.arc(centerX, centerY, radius * ratio, 0, Math.PI * 2);
+    context.stroke();
+  }
+  context.beginPath();
+  context.moveTo(centerX - radius, centerY);
+  context.lineTo(centerX + radius, centerY);
+  context.moveTo(centerX, centerY - radius);
+  context.lineTo(centerX, centerY + radius);
+  context.stroke();
+  const scale = radius / 2;
+  const dotX = centerX + clamp(lateral, -2, 2) * scale;
+  const dotY = centerY + clamp(longitudinal, -2, 2) * scale;
+  context.fillStyle = themeColor("--accent-strong", "#22d3ee");
+  context.beginPath();
+  context.arc(dotX, dotY, 6, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = themeColor("--canvas-marker-stroke", "#07111f");
+  context.lineWidth = 2;
+  context.stroke();
+  elements.gripVectorLabel.textContent = `${lateral.toFixed(2)} / ${longitudinal.toFixed(2)} G`;
+}
+
+function drawInputTrace() {
+  const canvas = elements.inputTraceCanvas;
+  const context = canvas?.getContext("2d");
+  if (!context) return;
+  const width = canvas.width;
+  const height = canvas.height;
+  context.clearRect(0, 0, width, height);
+  context.strokeStyle = themeColor("--canvas-line-muted", "rgba(154,169,189,.3)");
+  context.lineWidth = 1;
+  for (const ratio of [0.25, 0.5, 0.75]) {
+    context.beginPath();
+    context.moveTo(0, height * ratio);
+    context.lineTo(width, height * ratio);
+    context.stroke();
+  }
+  const channels = [
+    ["throttle", themeColor("--ok", "#22c55e"), (value) => value],
+    ["brake", themeColor("--danger", "#f87171"), (value) => value],
+    ["steer", themeColor("--accent-strong", "#22d3ee"), (value) => (value + 100) / 2]
+  ];
+  for (const [key, color, normalize] of channels) {
+    context.strokeStyle = color;
+    context.lineWidth = 2;
+    context.beginPath();
+    let started = false;
+    for (const [index, point] of state.inputTrace.entries()) {
+      const raw = numberOrNull(point[key]);
+      if (raw === null) continue;
+      const x = state.inputTrace.length <= 1 ? width : index / (state.inputTrace.length - 1) * width;
+      const y = height - clamp(normalize(raw), 0, 100) / 100 * height;
+      if (!started) {
+        context.moveTo(x, y);
+        started = true;
+      } else {
+        context.lineTo(x, y);
+      }
+    }
+    context.stroke();
+  }
+}
+
+function renderAxleBalance(frame) {
+  const front = averageFrameWheelValue(frame.wheels, ["frontLeft", "frontRight"], "combinedSlip");
+  const rear = averageFrameWheelValue(frame.wheels, ["rearLeft", "rearRight"], "combinedSlip");
+  if (front === null || rear === null) {
+    elements.balanceLabel.textContent = "等待輪胎資料";
+    elements.balanceInterpretation.textContent = "有彎道負載後會提示轉向不足或過度轉向趨勢。";
+    elements.balanceCursor.style.left = "50%";
+    return;
+  }
+  const delta = front - rear;
+  elements.balanceCursor.style.left = `${clamp(50 + delta / 0.6 * 50, 0, 100)}%`;
+  elements.balanceLabel.textContent = `前 ${front.toFixed(2)} / 後 ${rear.toFixed(2)}`;
+  const inCorner = Math.abs(numberOrNull(frame.inputs?.steerPct) ?? 0) > 20 ||
+    Math.abs(numberOrNull(frame.motion?.accelerationG?.x) ?? 0) > 0.2;
+  elements.balanceInterpretation.textContent = !inCorner
+    ? "目前彎道負載不足，不判定轉向平衡。"
+    : delta > 0.15
+      ? "前軸滑移較高：有轉向不足趨勢。"
+      : delta < -0.2
+        ? "後軸滑移較高：有過度轉向趨勢。"
+        : "前後軸滑移接近，暫無明顯失衡。";
+}
+
+function averageFrameWheelValue(wheels, keys, field) {
+  const values = keys.map((key) => numberOrNull(wheels?.[key]?.[field])).filter((value) => value !== null);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+function formatLapDelta(lastLapSeconds, bestLapSeconds) {
+  const last = numberOrNull(lastLapSeconds);
+  const best = numberOrNull(bestLapSeconds);
+  if (last === null || best === null || last <= 0 || best <= 0) return "-";
+  const delta = last - best;
+  return `${delta >= 0 ? "+" : ""}${delta.toFixed(3)} s`;
 }
 
 function buildWheelCards() {
@@ -2238,11 +3120,45 @@ function renderFindings(findings) {
 
   for (const [findingIndex, finding] of findings.entries()) {
     const item = document.createElement("li");
+    item.classList.toggle("is-high-confidence", finding.confidence === "high");
+    item.classList.toggle("is-low-confidence", finding.confidence === "low");
+    const header = document.createElement("div");
+    header.className = "finding-header";
     const title = document.createElement("strong");
-    const detail = document.createElement("span");
     title.textContent = finding.title;
-    detail.textContent = `${finding.detail} 建議檢查：${finding.suggestedArea}。`;
-    item.append(title, detail);
+    const confidence = document.createElement("span");
+    confidence.className = `finding-confidence is-${finding.confidence ?? "low"}`;
+    confidence.textContent = `${{ high: "高", medium: "中", low: "低" }[finding.confidence] ?? "低"}信心 · ${finding.confidenceScore ?? "-"}分`;
+    confidence.title = finding.confidenceReasons?.join("；") ?? "";
+    header.append(title, confidence);
+    item.append(header);
+
+    appendFindingBlock(item, "觀察", finding.observation ?? finding.detail ?? "未提供");
+    appendFindingBlock(
+      item,
+      "證據",
+      finding.evidenceSummary ??
+        `${finding.eventCount ?? 0} 個事件、${finding.sampleCount ?? 0}/${finding.eligibleSampleCount ?? 0} 筆有效樣本`
+    );
+    appendFindingBlock(
+      item,
+      "可能原因",
+      finding.possibleCauses?.length ? finding.possibleCauses.join("、") : finding.suggestedArea ?? "需要人工確認"
+    );
+    const recommendation = finding.recommendation;
+    if (recommendation?.status === "ready" && recommendation.changes?.length) {
+      const changes = recommendation.changes
+        .map((change) => `${change.label} ${change.current}${change.unit ? ` ${change.unit}` : ""} → ${change.suggested}${change.unit ? ` ${change.unit}` : ""}`)
+        .join("；");
+      appendFindingBlock(item, "建議", `${changes}。${recommendation.rationale}`, "is-recommendation");
+    } else {
+      appendFindingBlock(
+        item,
+        "建議",
+        recommendation?.rationale ?? "目前只保留觀察，不產生數值修改。",
+        "is-withheld"
+      );
+    }
     const firstEvidence = finding.evidence?.[0];
     const actions = document.createElement("div");
     actions.className = "finding-actions";
@@ -2280,8 +3196,24 @@ function renderFindings(findings) {
   renderEventMarkers();
 }
 
+function appendFindingBlock(item, label, value, className = "") {
+  const block = document.createElement("div");
+  block.className = `finding-block ${className}`.trim();
+  const heading = document.createElement("span");
+  const content = document.createElement("p");
+  heading.textContent = label;
+  content.textContent = value;
+  block.append(heading, content);
+  item.append(block);
+}
+
 function appendFindingToModificationDirection(finding) {
-  const line = `${finding.title}：優先檢查 ${finding.suggestedArea}`;
+  const changeText = finding.recommendation?.status === "ready"
+    ? finding.recommendation.changes
+      .map((change) => `${change.label} ${change.current}${change.unit ?? ""} → ${change.suggested}${change.unit ?? ""}`)
+      .join("；")
+    : `優先檢查 ${finding.suggestedArea}`;
+  const line = `${finding.title}：${changeText}`;
   const current = elements.modificationDirectionInput.value.trim();
   if (!current.includes(line)) {
     elements.modificationDirectionInput.value = current ? `${current}\n${line}` : line;

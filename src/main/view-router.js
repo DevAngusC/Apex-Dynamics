@@ -9,7 +9,7 @@ function normalizeRoute(route) {
 
 function routeTitle(route) {
   if (route === "telemetry-live") return "Apex Dynamics - 即時遙測";
-  if (route === "telemetry-review") return "Apex Dynamics - 賽事回放";
+  if (route === "telemetry-review") return "Apex Dynamics - 賽事庫";
   return "Apex Dynamics - 基礎調校";
 }
 

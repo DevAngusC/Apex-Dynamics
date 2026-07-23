@@ -10,7 +10,7 @@ const zlib = require("node:zlib");
 const { countNdjsonLines } = require("../telemetry/summary-builder");
 const { buildTelemetrySummary } = require("../telemetry/summary-runner");
 
-const CURRENT_SUMMARY_SCHEMA = "fh6-tune-helper.telemetry.summary.v4";
+const CURRENT_SUMMARY_SCHEMA = "fh6-tune-helper.telemetry.summary.v5";
 
 function resolveSessionRoot(app) {
   if (process.env.FH6_TELEMETRY_SESSION_DIR) {

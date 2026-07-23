@@ -28,6 +28,15 @@ app.whenReady().then(async () => {
   const profileRevisions = new Map();
   let activeProfileId = null;
   let telemetryProfileLink = null;
+  let uiSettings = {
+    scale: 0.9,
+    density: "compact",
+    helpMode: "hover",
+    widgetLayouts: {
+      live: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} },
+      review: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} }
+    }
+  };
 
   const layout = () => {
     const bounds = window.getContentBounds();
@@ -43,6 +52,11 @@ app.whenReady().then(async () => {
   const broadcastControlDevice = () => {
     for (const contents of [window.webContents, tuningView.webContents, telemetryView.webContents]) {
       contents.send("app:control-device-changed", controlDevice);
+    }
+  };
+  const broadcastUiSettings = () => {
+    for (const contents of [window.webContents, tuningView.webContents, telemetryView.webContents]) {
+      contents.send("app:ui-settings-changed", uiSettings);
     }
   };
   const vehicleContext = () => {
@@ -84,6 +98,13 @@ app.whenReady().then(async () => {
     broadcastControlDevice();
     return controlDevice;
   });
+  ipcMain.handle("app:get-ui-settings", () => uiSettings);
+  ipcMain.handle("app:set-ui-settings", (_event, nextUiSettings) => {
+    uiSettings = structuredClone(nextUiSettings);
+    broadcastUiSettings();
+    return uiSettings;
+  });
+  ipcMain.handle("app:open-ui-settings", () => true);
   ipcMain.handle("app:set-shell-height", (_event, height) => {
     shellHeight = Math.max(64, Math.min(168, Math.round(Number(height) || 76)));
     layout();
@@ -173,12 +194,14 @@ app.whenReady().then(async () => {
     navCount: document.querySelectorAll('[data-route]').length,
     active: document.querySelector('[data-route].is-active')?.dataset.route,
     overflow: document.documentElement.scrollWidth > innerWidth + 1,
-    controlDevice: document.querySelector('#globalControlDeviceSelect')?.value
+    controlDevice: document.querySelector('#globalControlDeviceSelect')?.value,
+    uiSettingsLabel: document.querySelector('#uiSettingsButton')?.textContent
   })`);
   assert.equal(shellState.navCount, 3);
   assert.equal(shellState.active, "tuning");
   assert.equal(shellState.overflow, false);
   assert.equal(shellState.controlDevice, "wheel");
+  assert.match(shellState.uiSettingsLabel, /90%/);
   assert.equal(tuningView.getVisible(), true);
   assert.equal(telemetryView.getVisible(), false);
 
@@ -228,6 +251,56 @@ app.whenReady().then(async () => {
   await delay(80);
   assert.equal(await tuningView.webContents.executeJavaScript("document.body.dataset.theme"), "light");
   assert.equal(await telemetryView.webContents.executeJavaScript("document.body.dataset.theme"), "light");
+
+  const widgetState = await telemetryView.webContents.executeJavaScript(`(async () => {
+    setMode('live');
+    setLayoutEditing(true);
+    cycleWidgetSize('live-data');
+    const coreWidget = document.querySelector('[data-widget-id="live-core"]');
+    const firstCoreField = coreWidget._fieldDefinitions[0];
+    setWidgetFieldVisible('live-core', firstCoreField.key, false);
+    const dataWidget = document.querySelector('[data-widget-id="live-data"]');
+    const startHeight = dataWidget.getBoundingClientRect().height;
+    const southHandle = dataWidget.querySelector('[data-resize-edge="s"]');
+    const bounds = dataWidget.getBoundingClientRect();
+    southHandle.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true,
+      button: 0,
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.bottom
+    }));
+    window.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true,
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.bottom + 90
+    }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    setWidgetHidden('live-wheels', true);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return {
+      density: document.body.dataset.density,
+      hidden: document.querySelector('[data-widget-id="live-wheels"]').classList.contains('is-widget-hidden'),
+      size: document.querySelector('[data-widget-id="live-data"]').classList.contains('widget-size-compact'),
+      restoreCount: document.querySelectorAll('#hiddenWidgetTray [data-restore-widget]').length,
+      fieldHidden: coreWidget.querySelector('[data-widget-field-key="' + firstCoreField.key + '"]').classList.contains('is-widget-field-hidden'),
+      resizedHeight: dataWidget.getBoundingClientRect().height,
+      startHeight
+    };
+  })()`);
+  assert.equal(widgetState.density, "compact");
+  assert.equal(widgetState.hidden, true);
+  assert.equal(widgetState.size, true);
+  assert.equal(widgetState.restoreCount, 1);
+  assert.equal(widgetState.fieldHidden, true);
+  assert.equal(
+    widgetState.resizedHeight >= widgetState.startHeight + 80,
+    true,
+    `widget height did not follow the south resize handle: ${JSON.stringify(widgetState)}`
+  );
+  assert.deepEqual(uiSettings.widgetLayouts.live.hidden, ["live-wheels"]);
+  assert.equal(uiSettings.widgetLayouts.live.sizes["live-data"], "compact");
+  assert.equal(uiSettings.widgetLayouts.live.fields["live-core"].length, 1);
+  assert.equal(uiSettings.widgetLayouts.live.dimensions["live-data"].height >= widgetState.startHeight + 80, true);
 
   for (const [width, height] of [[720, 640], [1024, 768], [1920, 1080], [3440, 1440]]) {
     window.setSize(width, height);

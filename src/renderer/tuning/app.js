@@ -9029,6 +9029,42 @@ function renderWorkspaceTelemetryStatus() {
     : "舊制掛鉤會讀取可變工作配置，建議重新指定版本";
 }
 
+function vehicleMatchPresentation(context = desktopRuntime.vehicleContext, profileId = desktopRuntime.activeProfileId) {
+  if (!context?.observedVehicle) {
+    return { label: "等待 FH6 Data Out", shortLabel: "尚未偵測", tone: "pending", exact: false };
+  }
+
+  const activeLinkedExactly = context.linkStatus === "manual-exact" && context.linkedProfile?.id === profileId;
+  const activeSuggestedExactly = context.detectionStatus === "exact" && context.suggestedProfile?.id === profileId;
+  if (activeLinkedExactly || activeSuggestedExactly) {
+    return { label: `與「${context.linkedProfile?.name ?? context.suggestedProfile?.name ?? "目前配置"}」一致`, shortLabel: "車輛一致", tone: "match", exact: true };
+  }
+  if (context.linkStatus === "manual-build-mismatch" || context.detectionStatus === "build-mismatch") {
+    return { label: "同車型，但改裝／動力特徵不同", shortLabel: "改裝不一致", tone: "error", exact: false };
+  }
+  if (context.linkStatus === "manual-model-mismatch") {
+    return { label: "遊戲車型與掛鉤配置不同", shortLabel: "車型不一致", tone: "error", exact: false };
+  }
+  if (context.detectionStatus === "exact") {
+    return { label: `較符合「${context.suggestedProfile?.name ?? "其他配置"}」`, shortLabel: "符合其他配置", tone: "warning", exact: false };
+  }
+  if (context.detectionStatus === "ambiguous") {
+    return { label: "有多份可能配置，需要手動確認", shortLabel: "多份可能配置", tone: "warning", exact: false };
+  }
+  return { label: "已偵測車輛，尚無足夠特徵比對", shortLabel: "尚未驗證", tone: "warning", exact: false };
+}
+
+function renderWorkspaceObservedVehicle() {
+  const element = document.getElementById("workspaceObservedVehicle");
+  if (!element) return;
+  const context = desktopRuntime.vehicleContext;
+  const match = vehicleMatchPresentation(context);
+  element.classList.remove("is-match", "is-warning", "is-error");
+  element.textContent = context?.observedVehicle ? context.observedLabel : "等待 FH6";
+  element.title = `${context?.observedLabel ?? "尚未收到遊戲車輛資料"} · ${match.label}`;
+  if (match.tone !== "pending") element.classList.add(`is-${match.tone}`);
+}
+
 function bindVehicleProfileControls() {
   document.getElementById("vehicleProfileSelect")?.addEventListener("change", handleVehicleProfileChange);
   document.getElementById("newVehicleProfileButton")?.addEventListener("click", createVehicleProfile);
@@ -9039,6 +9075,7 @@ function bindVehicleProfileControls() {
   document.getElementById("versionHistoryList")?.addEventListener("click", handleVersionHistoryAction);
   document.getElementById("confirmAppliedTuneButton")?.addEventListener("click", () => confirmPreparedTune(false));
   document.getElementById("confirmAndOpenTelemetryButton")?.addEventListener("click", () => confirmPreparedTune(true));
+  document.getElementById("prepareTelemetryLink")?.addEventListener("change", renderPrepareWorkflowState);
 }
 
 async function refreshVehicleProfileState() {
@@ -9101,6 +9138,7 @@ function renderVehicleProfileControls() {
   if (prepareButton) prepareButton.disabled = !activeId || desktopRuntime.switchingProfile;
   renderWorkspaceDraftStatus();
   renderAppliedTuneStatus();
+  renderWorkspaceObservedVehicle();
   renderVersionHistory();
   status.classList.remove("is-match", "is-warning", "is-error");
   if (!context?.observedVehicle) {
@@ -9241,6 +9279,50 @@ function renderPrepareTestDialog() {
   confirmButton.textContent = createsNewRevision ? "確認已輸入 FH6" : "沿用目前版本";
   telemetryButton.textContent = createsNewRevision ? "確認並前往即時遙測" : "沿用並前往即時遙測";
   document.getElementById("prepareTelemetryLink").checked = true;
+  renderPrepareWorkflowState();
+}
+
+function setPrepareWorkflowStep(id, stateName) {
+  const step = document.getElementById(id);
+  if (!step) return;
+  step.classList.remove("is-complete", "is-warning", "is-current");
+  if (stateName) step.classList.add(`is-${stateName}`);
+}
+
+function renderPrepareWorkflowState() {
+  const dialog = document.getElementById("prepareTestDialog");
+  if (!dialog) return;
+  const context = desktopRuntime.vehicleContext;
+  const match = vehicleMatchPresentation(context);
+  const createsNewRevision = dialog.dataset.createsNewRevision === "true";
+  const willLink = document.getElementById("prepareTelemetryLink")?.checked ?? true;
+  const observedElement = document.getElementById("prepareObservedVehicle");
+  const matchElement = document.getElementById("prepareVehicleMatch");
+  const telemetryElement = document.getElementById("prepareTelemetrySummary");
+  const readinessElement = document.getElementById("prepareReadinessSummary");
+
+  observedElement.textContent = context?.observedVehicle ? context.observedLabel : "等待 FH6 Data Out";
+  matchElement.textContent = match.label;
+  matchElement.dataset.tone = match.tone;
+  telemetryElement.textContent = willLink
+    ? `${createsNewRevision ? "新版本" : revisionDisplayName(state.appliedTuneRevision?.revisionId)}將設為監測依據`
+    : "不變更目前監測依據";
+
+  const installedReady = !createsNewRevision && appliedTuneIsCurrent();
+  const linkAlreadyCurrent = desktopRuntime.telemetryProfileLink?.profileId === desktopRuntime.activeProfileId &&
+    desktopRuntime.telemetryProfileLink?.revisionId === state.appliedTuneRevision?.revisionId;
+  const telemetryReady = willLink || linkAlreadyCurrent;
+  readinessElement.textContent = match.exact && installedReady && telemetryReady
+    ? "車輛、車上版本與監測依據一致"
+    : match.exact
+      ? "確認後版本與監測依據就緒"
+      : context?.observedVehicle
+        ? "可開始記錄，但車輛比對仍需確認"
+        : "可先掛鉤版本；收到 FH6 資料後再驗證車輛";
+
+  setPrepareWorkflowStep("prepareInstalledStep", installedReady ? "complete" : "current");
+  setPrepareWorkflowStep("prepareVehicleStep", match.exact ? "complete" : context?.observedVehicle ? "warning" : null);
+  setPrepareWorkflowStep("prepareTelemetryStep", linkAlreadyCurrent ? "complete" : willLink ? "current" : "warning");
 }
 
 async function openPrepareTestDialog() {

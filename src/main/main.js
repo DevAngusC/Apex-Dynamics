@@ -4,7 +4,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { app, BrowserWindow, ipcMain, Menu, screen, shell, WebContentsView } = require("electron");
 const { registerDesktopIpc, registerTelemetryIpc } = require("./ipc");
-const { DesktopPreferencesStore } = require("./storage/desktop-preferences-store");
+const { DEFAULT_UI_SETTINGS, DesktopPreferencesStore } = require("./storage/desktop-preferences-store");
 const { migrateLegacyData } = require("./storage/legacy-data-migrator");
 const { resolveSessionRoot } = require("./storage/session-store");
 const { TuningDraftStore } = require("./storage/tuning-draft-store");
@@ -23,7 +23,9 @@ app.setPath("userData", path.join(app.getPath("appData"), STABLE_USER_DATA_DIREC
 let mainWindow = null;
 let tuningView = null;
 let telemetryView = null;
+let settingsWindow = null;
 let shellHeight = DEFAULT_SHELL_HEIGHT;
+let currentUiSettings = DEFAULT_UI_SETTINGS;
 let latestSample = null;
 let sampleFlushTimer = null;
 let windowStateTimer = null;
@@ -117,6 +119,36 @@ function closeContentView(view) {
   }
 }
 
+function openUiSettings() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.show();
+    settingsWindow.focus();
+    return true;
+  }
+  settingsWindow = new BrowserWindow({
+    width: 500,
+    height: 610,
+    minWidth: 440,
+    minHeight: 540,
+    parent: mainWindow ?? undefined,
+    modal: false,
+    resizable: true,
+    title: "Apex Dynamics - 介面設定",
+    backgroundColor: "#09111f",
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/telemetry-api.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  settingsWindow.loadFile(path.join(__dirname, "../renderer/settings/index.html"));
+  settingsWindow.on("closed", () => {
+    settingsWindow = null;
+  });
+  return true;
+}
+
 function setShellHeight(value) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return shellHeight;
@@ -189,10 +221,27 @@ function broadcast(channel, payload) {
   sendTo(mainWindow?.webContents, channel, payload);
   sendTo(tuningView?.webContents, channel, payload);
   sendTo(telemetryView?.webContents, channel, payload);
+  sendTo(settingsWindow?.webContents, channel, payload);
 }
 
 function broadcastTheme(theme) {
   broadcast("app:theme-changed", theme);
+}
+
+function applyUiSettings(settings) {
+  currentUiSettings = settings ?? DEFAULT_UI_SETTINGS;
+  const zoomFactor = clamp(Number(currentUiSettings.scale), 0.75, 1.25);
+  for (const view of [tuningView, telemetryView]) {
+    if (view?.webContents && !view.webContents.isDestroyed()) {
+      view.webContents.setZoomFactor(zoomFactor);
+    }
+  }
+  return currentUiSettings;
+}
+
+function broadcastUiSettings(settings) {
+  const applied = applyUiSettings(settings);
+  broadcast("app:ui-settings-changed", applied);
 }
 
 function broadcastControlDevice(controlDevice) {
@@ -300,6 +349,7 @@ async function createSessionMetadataForSample(sample) {
     tuningMetadata.tuningContext.linkOrigin = "manual-pre-race";
     tuningMetadata.tuningContext.linkedAt = telemetryProfileLink?.linkedAt ?? null;
     tuningMetadata.tuningContext.userSelectedAtCapture = true;
+    tuningMetadata.tuningContext.appliedAtCapture = true;
     tuningMetadata.tuningContext.linkedRevisionId = telemetryProfileLink?.revisionId ?? null;
   }
   return {
@@ -359,6 +409,7 @@ function startApplication() {
     navigate: viewRouter.switchRoute,
     onControlDeviceChange: broadcastControlDevice,
     onThemeChange: broadcastTheme,
+    onUiSettingsChange: broadcastUiSettings,
     onVehicleProfilesChange: async () => {
       broadcast("app:vehicle-profiles-changed", await vehicleProfileStore.list());
       await refreshVehicleContext(telemetryService.lastSample, { force: true });
@@ -368,6 +419,7 @@ function startApplication() {
       await refreshVehicleContext(telemetryService.lastSample, { force: true });
     },
     preferencesStore,
+    openUiSettings,
     setShellHeight,
     shell,
     tuningDraftStore,
@@ -390,9 +442,11 @@ function startApplication() {
     });
     await vehicleProfileStore.initialize(await tuningDraftStore.load());
     telemetryProfileLink = await preferencesStore.getTelemetryProfileLink();
+    currentUiSettings = await preferencesStore.getUiSettings();
     await refreshVehicleContext(null, { force: true });
     await telemetryService.recoverSessions();
     createWindow();
+    applyUiSettings(currentUiSettings);
     startSampleFlush();
 
     app.on("activate", () => {

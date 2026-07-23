@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apex Dynamics - 介面設定</title>
+    <link rel="stylesheet" href="../shared/tokens.css" />
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body data-theme="dark">
+    <main class="settings-shell">
+      <header>
+        <div>
+          <p>INTERFACE</p>
+          <h1>介面設定</h1>
+        </div>
+        <span id="saveStatus">已同步</span>
+      </header>
+
+      <section class="setting-section">
+        <div class="section-heading">
+          <div>
+            <h2>內容比例</h2>
+            <p>同時套用至基礎調校、即時遙測與賽事庫。</p>
+          </div>
+          <output id="scaleOutput" for="scaleInput">90%</output>
+        </div>
+        <input id="scaleInput" type="range" min="75" max="125" step="5" value="90" />
+        <div class="scale-labels"><span>更多內容</span><span>預設</span><span>更大文字</span></div>
+      </section>
+
+      <fieldset class="setting-section">
+        <legend>資訊密度</legend>
+        <div class="choice-grid">
+          <label><input type="radio" name="density" value="compact" /><span><strong>緊湊</strong><small>縮小間距與卡片高度</small></span></label>
+          <label><input type="radio" name="density" value="standard" /><span><strong>標準</strong><small>平衡可讀性與資訊量</small></span></label>
+          <label><input type="radio" name="density" value="comfortable" /><span><strong>寬鬆</strong><small>較大的間距與控制項</small></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="setting-section">
+        <legend>說明文字</legend>
+        <div class="choice-grid">
+          <label><input type="radio" name="helpMode" value="hidden" /><span><strong>隱藏</strong><small>只保留錯誤與安全警告</small></span></label>
+          <label><input type="radio" name="helpMode" value="hover" /><span><strong>需要時顯示</strong><small>移入標題或資訊按鈕顯示</small></span></label>
+          <label><input type="radio" name="helpMode" value="always" /><span><strong>永遠顯示</strong><small>完整顯示所有使用說明</small></span></label>
+        </div>
+      </fieldset>
+
+      <section class="setting-section layout-setting">
+        <div>
+          <h2>自訂 Widget 版面</h2>
+          <p>在即時遙測或賽事庫按「編輯版面」，可拖曳排序、拉動四邊／四角調整寬高，並自行選擇每個模組的顯示欄位。</p>
+        </div>
+        <button id="resetLayoutsButton" type="button">重設兩個工作區版面</button>
+      </section>
+    </main>
+    <script src="settings.js"></script>
+  </body>
+</html>

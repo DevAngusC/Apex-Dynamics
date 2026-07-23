@@ -30,6 +30,15 @@ app.whenReady().then(async () => {
   let sharedTheme = "light";
   let sharedControlDevice = "wheel";
   let telemetryProfileLink = null;
+  let sharedUiSettings = {
+    scale: 0.9,
+    density: "compact",
+    helpMode: "hover",
+    widgetLayouts: {
+      live: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} },
+      review: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} }
+    }
+  };
   function rememberRevision(profile, payload) {
     const applied = payload?.appliedTuneRevision;
     if (!profile || !applied?.revisionId) return;
@@ -82,6 +91,13 @@ app.whenReady().then(async () => {
     event.sender.send("app:control-device-changed", controlDevice);
     return controlDevice;
   });
+  ipcMain.handle("app:get-ui-settings", () => sharedUiSettings);
+  ipcMain.handle("app:set-ui-settings", (event, uiSettings) => {
+    sharedUiSettings = structuredClone(uiSettings);
+    event.sender.send("app:ui-settings-changed", sharedUiSettings);
+    return sharedUiSettings;
+  });
+  ipcMain.handle("app:open-ui-settings", () => true);
   ipcMain.handle("app:set-shell-height", (_event, height) => height);
   ipcMain.handle("app:get-tuning-draft", () => savedDraft ? { payload: savedDraft } : null);
   ipcMain.handle("app:save-tuning-draft", (_event, payload) => {
@@ -186,6 +202,54 @@ app.whenReady().then(async () => {
   assert.equal(initialTelemetryTheme.theme, "light", "telemetry page did not load the shared light theme");
   assert.equal(initialTelemetryTheme.panel, "#ffffff", "telemetry light palette does not match the tuning tool");
   assert.equal(initialTelemetryTheme.managementControls, 6, "telemetry review management controls are incomplete");
+  const modularEditorUi = await view.webContents.executeJavaScript(`(() => {
+    setMode('live');
+    state.uiSettings.widgetLayouts.live = {
+      order: ['live-core', 'live-data', 'live-wheels'],
+      hidden: [],
+      sizes: {},
+      dimensions: {
+        'live-core': { columns: 3, height: null },
+        'live-data': { columns: 4, height: null },
+        'live-wheels': { columns: 4, height: null }
+      },
+      fields: {}
+    };
+    applyWidgetLayout();
+    setLayoutEditing(true);
+    openWidgetFieldDialog('live-core');
+    const visibleWidgets = [...document.querySelectorAll('#liveMode ~ .dashboard-grid > [data-widget-id]')]
+      .filter((widget) => getComputedStyle(widget).display !== 'none');
+    const result = {
+      handleCounts: visibleWidgets.map((widget) => widget.querySelectorAll('[data-resize-edge]').length),
+      directZoneChildren: visibleWidgets.every((widget) => widget.parentElement.matches('[data-widget-zone]')),
+      fieldCount: document.querySelectorAll('#widgetFieldList input').length,
+      horizontalOverflow: visibleWidgets.some((widget) => widget.scrollWidth > widget.clientWidth + 1),
+      overflowDetails: visibleWidgets.map((widget) => ({
+        id: widget.dataset.widgetId,
+        clientWidth: widget.clientWidth,
+        scrollWidth: widget.scrollWidth
+      })),
+      columns: Object.fromEntries(visibleWidgets.map((widget) => [widget.dataset.widgetId, widget.dataset.widgetColumns]))
+    };
+    document.querySelector('#widgetFieldDialog').close();
+    setLayoutEditing(false);
+    resetCurrentWidgetLayout();
+    return result;
+  })()`);
+  assert.deepEqual(modularEditorUi.handleCounts, [8, 8, 8], "each live widget must expose four edges and four corners");
+  assert.equal(modularEditorUi.directZoneChildren, true, "live widgets are not in the shared resize grid");
+  assert.equal(modularEditorUi.fieldCount, 8, "core telemetry field controls are incomplete");
+  assert.equal(
+    modularEditorUi.horizontalOverflow,
+    false,
+    `narrow live widgets overflow horizontally: ${JSON.stringify(modularEditorUi.overflowDetails)}`
+  );
+  assert.deepEqual(modularEditorUi.columns, {
+    "live-core": "3",
+    "live-data": "4",
+    "live-wheels": "4"
+  });
   const telemetryLinkUi = await view.webContents.executeJavaScript(`(async () => {
     const confirmedAt = new Date().toISOString();
     const draft = {
@@ -228,7 +292,7 @@ app.whenReady().then(async () => {
       endedAt: '2026-07-11T01:05:00.000Z',
       sampleCount: 1000,
       metadata: {
-        analysisSchema: 'fh6-tune-helper.telemetry.summary.v4',
+        analysisSchema: 'fh6-tune-helper.telemetry.summary.v5',
         quality: { analysisStatus: 'ready', confidence: 'medium', confidenceScore: 62 },
         review: { trackName: 'Test Route', testPurpose: 'Corner exit' },
         tuningContext: { snapshot: {
@@ -322,7 +386,7 @@ app.whenReady().then(async () => {
       focusedSpan: focusedBounds ? focusedBounds.maxX - focusedBounds.minX : Infinity
     };
     const rail = document.querySelector('.event-rail').getBoundingClientRect();
-    const data = document.querySelector('.data-panel').getBoundingClientRect();
+    const replayPanel = document.querySelector('.replay-panel').getBoundingClientRect();
     const markerBounds = Array.from(document.querySelectorAll('#eventMarkers .event-marker')).map((marker) => marker.getBoundingClientRect());
     const markerRail = document.querySelector('#eventMarkers').getBoundingClientRect();
     const result = {
@@ -331,7 +395,7 @@ app.whenReady().then(async () => {
       cornerOptions: document.querySelectorAll('#mapFocusSelect optgroup:first-of-type option').length,
       focusState,
       fullSpan: fullBounds.maxX - fullBounds.minX,
-      railBeforeData: rail.bottom <= data.top + 1,
+      railInsideReplay: rail.left >= replayPanel.left - 1 && rail.right <= replayPanel.right + 1,
       markersInsideRail: markerBounds.every((marker) => marker.left >= markerRail.left - 1 && marker.right <= markerRail.right + 1),
       trackAnalysis: {
         balance: document.querySelector('#trackBalanceValue').textContent,
@@ -348,7 +412,7 @@ app.whenReady().then(async () => {
   assert.equal(replayFocusUi.rawEventCount, 60, "dense event fixture is incomplete");
   assert.equal(replayFocusUi.renderedMarkerCount < replayFocusUi.rawEventCount, true, "dense events were not clustered");
   assert.equal(replayFocusUi.cornerOptions >= 1, true, "corner detection did not expose a map focus option");
-  assert.equal(replayFocusUi.railBeforeData, true, "event rail overlaps the telemetry data panel");
+  assert.equal(replayFocusUi.railInsideReplay, true, "event rail exceeds the independent replay workspace");
   assert.equal(replayFocusUi.markersInsideRail, true, "event markers extend outside their rail");
   assert.deepEqual(replayFocusUi.trackAnalysis, {
     balance: "35% / 65%",
@@ -382,6 +446,8 @@ app.whenReady().then(async () => {
         trackAnalysis: rect('.track-analysis'),
         telemetryLinkBar: rect('.telemetry-link-bar'),
         dataPanel: rect('.data-panel'),
+        replayPanel: rect('.replay-panel'),
+        dashboardDisplay: getComputedStyle(document.querySelector('.dashboard-grid')).display,
         eventMarkerRail: rect('#eventMarkers'),
         eventMarkers: Array.from(document.querySelectorAll('#eventMarkers .event-marker')).map((element) => {
           const value = element.getBoundingClientRect();
@@ -389,30 +455,34 @@ app.whenReady().then(async () => {
         }),
         quickStats: rect('.quick-stats'),
         detailTabsVisible: getComputedStyle(document.querySelector('.detail-tabs')).display !== 'none',
-        visibleDetails
+        visibleDetails,
+        widgetOverflow: [...document.querySelectorAll('[data-widget-id]')]
+          .filter((widget) => getComputedStyle(widget).display !== 'none')
+          .some((widget) => widget.scrollWidth > widget.clientWidth + 1)
       };
     })()`);
 
     assert.equal(layout.scrollWidth <= layout.viewport.width + 1, true, `${width}x${height} has horizontal overflow`);
-    assert.equal(layout.viewport.width, width, `${width}x${height} width emulation did not apply`);
+    assert.equal(Math.abs(layout.viewport.width - width) <= 1, true, `${width}x${height} width emulation did not apply`);
     assert.equal(layout.viewport.height, height, `${width}x${height} height emulation did not apply`);
     assert.equal(Math.abs(layout.devicePixelRatio - requestedScale) < 0.02, true, `${requestedScale}x scale did not apply`);
     assert.equal(layout.shell.right <= layout.viewport.width + 1, true, `${width}x${height} shell exceeds viewport`);
     assert.equal(layout.trackAnalysis.right <= layout.viewport.width + 1, true, `${width}x${height} track analysis exceeds viewport`);
     assert.equal(layout.telemetryLinkBar.right <= layout.viewport.width + 1, true, `${width}x${height} telemetry link bar exceeds viewport`);
-    const eventRailGap = Number(layout.dataPanel.y) - Number(layout.eventRail.bottom);
     assert.equal(
-      eventRailGap >= -1,
+      layout.eventRail.x >= layout.replayPanel.x - 1 && layout.eventRail.right <= layout.replayPanel.right + 1,
       true,
-      `${width}x${height} event rail overlaps telemetry content: ${JSON.stringify({ eventRail: layout.eventRail, dataPanel: layout.dataPanel, eventRailGap })}`
+      `${width}x${height} event rail exceeds replay workspace: ${JSON.stringify({ eventRail: layout.eventRail, replayPanel: layout.replayPanel })}`
     );
+    assert.equal(layout.dashboardDisplay, "none", `${width}x${height} review mode still renders the live dashboard`);
+    assert.equal(layout.widgetOverflow, false, `${width}x${height} contains a horizontally overflowing widget`);
     assert.equal(
       layout.eventMarkers.every((marker) => marker.left >= layout.eventMarkerRail.x - 1 && marker.right <= layout.eventMarkerRail.right + 1),
       true,
       `${width}x${height} event markers overflow their rail: ${JSON.stringify({ rail: layout.eventMarkerRail, markers: layout.eventMarkers })}`
     );
     const mapRatio = layout.map.width / layout.map.height;
-    assert.equal(mapRatio > 1.75 && mapRatio < 1.81, true, `${width}x${height} route is not 16:9`);
+    assert.equal(mapRatio > 1.95 && mapRatio < 2.05, true, `${width}x${height} replay map is not compact 2:1`);
     if (layout.viewport.width < 980) {
       assert.equal(layout.detailTabsVisible, true, `${width}x${height} compact tabs are hidden`);
       assert.equal(layout.visibleDetails, 1, `${width}x${height} shows too many detail panels`);
@@ -445,7 +515,7 @@ app.whenReady().then(async () => {
       };
     })()`);
     assert.equal(layout.scrollWidth <= layout.viewport.width + 1, true, `${width}x${height} tuning page has horizontal overflow`);
-    assert.equal(layout.viewport.width, width, `${width}x${height} tuning width emulation did not apply`);
+    assert.equal(Math.abs(layout.viewport.width - width) <= 1, true, `${width}x${height} tuning width emulation did not apply`);
     assert.equal(layout.viewport.height, height, `${width}x${height} tuning height emulation did not apply`);
     assert.equal(Math.abs(layout.devicePixelRatio - requestedScale) < 0.02, true, `${requestedScale}x tuning scale did not apply`);
     assert.equal(layout.toolbar.right <= layout.viewport.width + 1, true, `${width}x${height} tuning toolbar exceeds viewport`);

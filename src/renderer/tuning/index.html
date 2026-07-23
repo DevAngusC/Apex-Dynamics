@@ -29,6 +29,10 @@
         </label>
         <div class="workspace-state-grid" aria-label="配置狀態">
           <div class="workspace-state-item">
+            <span>遊戲車輛</span>
+            <strong id="workspaceObservedVehicle">等待 FH6</strong>
+          </div>
+          <div class="workspace-state-item">
             <span>工作配置</span>
             <strong id="workspaceDraftStatus">已自動儲存</strong>
           </div>
@@ -258,6 +262,21 @@
           </div>
 
           <div class="setup-grid" id="setupGrid"></div>
+
+          <section class="manual-tune-panel" id="manualTunePanel" aria-label="工作配置數值">
+            <div class="manual-tune-header">
+              <div>
+                <p class="picker-label">手動微調 · 工作配置</p>
+                <h3>直接修改要帶進遊戲的數值</h3>
+                <p>例如降低空力換取極速。修改欄位會鎖定該值，工具只重新協調其他相關建議；完成後使用「準備試車」建立版本。</p>
+              </div>
+              <div class="manual-tune-actions">
+                <span class="manual-tune-status" id="manualTuneStatus">目前使用工具建議值</span>
+                <button class="utility-button ghost compact-button" id="resetManualTuneButton" type="button">重設為建議值</button>
+              </div>
+            </div>
+            <div class="manual-tune-groups" id="manualTuneGroups"></div>
+          </section>
         </section>
       </section>
 
@@ -338,21 +357,6 @@
             </div>
             <button class="utility-button ghost" id="clearIssuesButton" type="button" data-i18n="buttonClearIssues">清除狀況</button>
           </div>
-
-          <section class="manual-tune-panel" id="manualTunePanel" aria-label="工作配置數值">
-            <div class="manual-tune-header">
-              <div>
-                <p class="picker-label">工作配置數值</p>
-                <h3>鎖定指定數值，重新協調其他建議</h3>
-                <p>修改欄位會成為鎖定值；工具只重算其他相關欄位，不會反向改動鎖定值。完成後使用「準備試車」確認版本。</p>
-              </div>
-              <div class="manual-tune-actions">
-                <span class="manual-tune-status" id="manualTuneStatus">目前使用工具建議值</span>
-                <button class="utility-button ghost compact-button" id="resetManualTuneButton" type="button">重設為建議值</button>
-              </div>
-            </div>
-            <div class="manual-tune-groups" id="manualTuneGroups"></div>
-          </section>
 
           <div class="symptom-picker">
             <div class="symptom-sidebar">
@@ -445,11 +449,21 @@
             </div>
             <button class="icon-close-button" value="cancel" type="submit" aria-label="關閉">×</button>
           </header>
+          <div class="prepare-workflow" aria-label="試車準備流程">
+            <div class="prepare-workflow-step is-complete"><span>1</span><strong>選擇工具配置</strong></div>
+            <div class="prepare-workflow-step" id="prepareInstalledStep"><span>2</span><strong>確認已輸入 FH6</strong></div>
+            <div class="prepare-workflow-step" id="prepareVehicleStep"><span>3</span><strong>比對遊戲車輛</strong></div>
+            <div class="prepare-workflow-step" id="prepareTelemetryStep"><span>4</span><strong>掛鉤監測版本</strong></div>
+          </div>
           <div class="prepare-summary-grid">
             <div><span>車輛</span><strong id="prepareVehicleName">-</strong></div>
             <div><span>工作配置</span><strong id="prepareWorkSummary">-</strong></div>
             <div><span>目前車上</span><strong id="prepareInstalledSummary">-</strong></div>
             <div><span>與車上版本差異</span><strong id="prepareDifferenceSummary">-</strong></div>
+            <div><span>遊戲偵測</span><strong id="prepareObservedVehicle">等待 FH6</strong></div>
+            <div><span>車輛比對</span><strong id="prepareVehicleMatch">尚未確認</strong></div>
+            <div><span>後續監測</span><strong id="prepareTelemetrySummary">確認後掛鉤此版本</strong></div>
+            <div><span>監測就緒</span><strong id="prepareReadinessSummary">尚未完成</strong></div>
           </div>
           <label class="prepare-note-field" for="prepareTuneNote">
             <span>版本備註（選填）</span>

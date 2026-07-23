@@ -10,6 +10,7 @@ const elements = {
   vehicleStatus: document.querySelector("#vehicleStatus"),
   connectionStatus: document.querySelector("#connectionStatus"),
   recordingStatus: document.querySelector("#recordingStatus"),
+  uiSettingsButton: document.querySelector("#uiSettingsButton"),
   themeToggle: document.querySelector("#themeToggle")
 };
 
@@ -23,6 +24,8 @@ elements.themeToggle.addEventListener("change", async () => {
   await desktopApi.setTheme(theme);
 });
 
+elements.uiSettingsButton.addEventListener("click", () => desktopApi.openUiSettings());
+
 elements.controlDeviceSelect.addEventListener("change", async () => {
   const controlDevice = elements.controlDeviceSelect.value === "controller" ? "controller" : "wheel";
   elements.controlDeviceSelect.disabled = true;
@@ -35,13 +38,21 @@ elements.controlDeviceSelect.addEventListener("change", async () => {
 
 desktopApi.onRouteChange(setActiveRoute);
 desktopApi.onThemeChange(applyTheme);
+desktopApi.onUiSettingsChange(applyUiSettings);
 desktopApi.onControlDeviceChange(applyControlDevice);
 telemetryApi.onStatus(renderTelemetryStatus);
 desktopApi.onVehicleContextChange(renderVehicleContext);
 
-Promise.all([desktopApi.getTheme(), desktopApi.getControlDevice(), telemetryApi.getState(), desktopApi.getVehicleContext()])
-  .then(([theme, controlDevice, telemetryState, vehicleContext]) => {
+Promise.all([
+  desktopApi.getTheme(),
+  desktopApi.getControlDevice(),
+  telemetryApi.getState(),
+  desktopApi.getVehicleContext(),
+  desktopApi.getUiSettings()
+])
+  .then(([theme, controlDevice, telemetryState, vehicleContext, uiSettings]) => {
     applyTheme(theme ?? "dark");
+    applyUiSettings(uiSettings);
     applyControlDevice(controlDevice);
     renderTelemetryStatus(telemetryState);
     renderVehicleContext(vehicleContext);
@@ -75,6 +86,17 @@ function applyTheme(theme) {
 
 function applyControlDevice(controlDevice) {
   elements.controlDeviceSelect.value = controlDevice === "controller" ? "controller" : "wheel";
+}
+
+function applyUiSettings(settings) {
+  const scale = Math.round(Number(settings?.scale ?? 0.9) * 100);
+  elements.uiSettingsButton.textContent = `介面 ${scale}%`;
+  elements.uiSettingsButton.title = `介面 ${scale}% · ${densityLabel(settings?.density)} · 點擊調整`;
+  document.body.dataset.density = settings?.density ?? "compact";
+}
+
+function densityLabel(density) {
+  return { compact: "緊湊", standard: "標準", comfortable: "寬鬆" }[density] ?? "緊湊";
 }
 
 function renderTelemetryStatus(state) {

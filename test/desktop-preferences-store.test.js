@@ -36,6 +36,50 @@ test("persists a shared desktop theme", async () => {
   assert.equal(await store.getTelemetryProfileLink(), null);
   assert.equal(await store.getTheme(), "light");
   assert.equal(await store.getControlDevice(), "controller");
+
+  const defaultUi = await store.getUiSettings();
+  assert.deepEqual(defaultUi, {
+    scale: 0.9,
+    density: "compact",
+    helpMode: "hover",
+    widgetLayouts: {
+      live: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} },
+      review: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} }
+    }
+  });
+  const savedUi = await store.setUiSettings({
+    scale: 1.15,
+    density: "comfortable",
+    helpMode: "hidden",
+    widgetLayouts: {
+      live: {
+        order: ["live-wheels", "live-data", "live-core", "live-data", "../invalid"],
+        hidden: ["live-core"],
+        sizes: { "live-wheels": "compact", "../invalid": "wide", "live-data": "invalid" },
+        dimensions: {
+          "live-wheels": { columns: 5, height: 487 },
+          "../invalid": { columns: 12, height: 300 }
+        },
+        fields: {
+          "live-wheels": ["wheel-tire-temp-c", "bad/key", "wheel-tire-temp-c"]
+        }
+      },
+      review: { order: ["review-analysis"], hidden: [], sizes: { "review-analysis": "wide" } }
+    }
+  });
+  assert.equal(savedUi.scale, 1.15);
+  assert.equal(savedUi.density, "comfortable");
+  assert.equal(savedUi.helpMode, "hidden");
+  assert.deepEqual(savedUi.widgetLayouts.live.order, ["live-wheels", "live-data", "live-core"]);
+  assert.deepEqual(savedUi.widgetLayouts.live.hidden, ["live-core"]);
+  assert.deepEqual(savedUi.widgetLayouts.live.sizes, { "live-wheels": "compact" });
+  assert.deepEqual(savedUi.widgetLayouts.live.dimensions, {
+    "live-wheels": { columns: 5, height: 487 }
+  });
+  assert.deepEqual(savedUi.widgetLayouts.live.fields, {
+    "live-wheels": ["wheel-tire-temp-c"]
+  });
+  assert.deepEqual(await store.getUiSettings(), savedUi);
 });
 
 test("rejects unsupported desktop themes", async () => {

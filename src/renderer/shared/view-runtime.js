@@ -4,11 +4,21 @@
   const desktopApi = window.fh6Desktop;
   const viewName = document.body.dataset.appView || "unknown";
   const themeListeners = new Set();
+  const uiSettingsListeners = new Set();
   const routeListeners = new Set();
   const activeListeners = new Set();
   const renderQueue = new Map();
   let renderFrameId = null;
   let currentTheme = document.body.dataset.theme === "light" ? "light" : "dark";
+  let currentUiSettings = {
+    scale: 0.9,
+    density: "compact",
+    helpMode: "hover",
+    widgetLayouts: {
+      live: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} },
+      review: { order: [], hidden: [], sizes: {}, dimensions: {}, fields: {} }
+    }
+  };
   let currentRoute = null;
   let active = true;
 
@@ -23,6 +33,20 @@
     currentTheme = theme === "light" ? "light" : "dark";
     document.body.dataset.theme = currentTheme;
     for (const listener of themeListeners) listener(currentTheme);
+  }
+
+  function applyUiSettings(settings) {
+    currentUiSettings = {
+      ...currentUiSettings,
+      ...(settings ?? {}),
+      widgetLayouts: {
+        live: settings?.widgetLayouts?.live ?? currentUiSettings.widgetLayouts.live,
+        review: settings?.widgetLayouts?.review ?? currentUiSettings.widgetLayouts.review
+      }
+    };
+    document.body.dataset.density = currentUiSettings.density;
+    document.body.dataset.helpMode = currentUiSettings.helpMode;
+    for (const listener of uiSettingsListeners) listener(currentUiSettings);
   }
 
   function applyRoute(route) {
@@ -56,11 +80,17 @@
   }
 
   desktopApi?.onThemeChange?.(applyTheme);
+  desktopApi?.onUiSettingsChange?.(applyUiSettings);
   desktopApi?.onRouteChange?.(applyRoute);
 
-  const ready = desktopApi?.getTheme?.()
-    .then((theme) => applyTheme(theme))
-    .catch(() => applyTheme(currentTheme)) ?? Promise.resolve(currentTheme);
+  const ready = Promise.all([
+    desktopApi?.getTheme?.().catch(() => currentTheme) ?? Promise.resolve(currentTheme),
+    desktopApi?.getUiSettings?.().catch(() => currentUiSettings) ?? Promise.resolve(currentUiSettings)
+  ]).then(([theme, uiSettings]) => {
+    applyTheme(theme);
+    applyUiSettings(uiSettings);
+    return { theme: currentTheme, uiSettings: currentUiSettings };
+  });
 
   window.fh6ViewRuntime = Object.freeze({
     get active() {
@@ -72,9 +102,13 @@
     get theme() {
       return currentTheme;
     },
+    get uiSettings() {
+      return currentUiSettings;
+    },
     onActiveChange: (callback) => subscribe(activeListeners, callback, active),
     onRouteChange: (callback) => subscribe(routeListeners, callback, currentRoute),
     onThemeChange: (callback) => subscribe(themeListeners, callback, currentTheme),
+    onUiSettingsChange: (callback) => subscribe(uiSettingsListeners, callback, currentUiSettings),
     ready,
     scheduleRender
   });

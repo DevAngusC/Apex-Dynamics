@@ -186,6 +186,35 @@ select {
   cursor: pointer;
 }
 
+.ui-settings-button {
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  background: var(--panel);
+  color: var(--cyan);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.ui-settings-button:hover,
+.ui-settings-button:focus-visible {
+  border-color: var(--cyan);
+  outline: 0;
+}
+
+body[data-density="compact"] .app-header {
+  min-height: 68px;
+  padding-block: 7px;
+}
+
+body[data-density="compact"] .status-pill,
+body[data-density="compact"] .ui-settings-button {
+  min-height: 30px;
+}
+
 .theme-toggle input {
   position: absolute;
   width: 1px;
